@@ -881,3 +881,32 @@ input[type=date], input[type=month] { cursor: pointer; background-image: url("da
 .guest-add { display: flex; gap: .5rem; } .guest-add input { margin: 0; flex: 1; min-width: 0; }
 .vchip { display: inline-flex; align-items: center; gap: .25rem; background: var(--brand-soft); color: var(--brand); border-radius: 999px; padding: .25rem .3rem .25rem .7rem; font-size: .85rem; font-weight: 600; }
 .vchip button { border: 0; background: none; color: inherit; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; cursor: pointer; padding: 0; }
+
+/* ---------- phone alignment: one row of tabs, buttons in equal pairs ---------- */
+@media (max-width: 759px) {
+  .toolbar, .page-h { gap: .6rem; }
+  .toolbar > .chips, .cr-filters > .chips, .filters .chips {
+    flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -ms-overflow-style: none;
+    margin: 0 -1rem; padding: 2px 1rem; scroll-padding: 1rem;
+  }
+  .toolbar > .chips::-webkit-scrollbar, .cr-filters > .chips::-webkit-scrollbar, .filters .chips::-webkit-scrollbar { display: none; }
+  .chips .chip { flex: none; white-space: nowrap; }
+  /* buttons share the row equally: one = full width, two = half each, three = two + one */
+  .toolbar > .btn, .toolbar > label.btn { flex: 1 1 40%; justify-content: center; margin: 0; }
+  .page-h > h2, .page-h > div:first-child { flex: 1 1 100%; }
+  .page-h > .grow { display: none; }
+  .page-h > .btn { flex: 1 1 40%; justify-content: center; }
+  .profile-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; width: 100%; }
+  .profile-actions > .btn, .profile-actions > label.btn { width: 100%; justify-content: center; margin: 0; }
+}
+.profile-actions > .btn, .profile-actions > label.btn { display: inline-flex; align-items: center; gap: .35rem; }
+.btn { justify-content: center; }
+@media (max-width: 759px) {
+  .page-h > .btn.primary { flex-basis: 100%; order: -1; }
+  .page-h > h2, .page-h > div:first-child { order: -2; }
+  .page-h > .btn, .toolbar > .btn, .profile-actions > .btn, .profile-actions > label.btn { white-space: nowrap; font-size: .92rem; padding-left: .6rem; padding-right: .6rem; }
+}
+
+/* back swipe arrow */
+.swipe-back { position: fixed; left: 0; z-index: 95; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); color: var(--muted); display: grid; place-items: center; box-shadow: 0 3px 12px rgba(0,0,0,.25); pointer-events: none; transition: background .1s, color .1s; }
+.swipe-back.ready { background: var(--brand); color: #fff; }

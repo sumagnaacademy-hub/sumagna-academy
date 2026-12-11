@@ -474,3 +474,71 @@ function openInAppNotice() {
 }
 
 if (!window.PREVIEW) { boot(); openInAppNotice(); }
+
+/* ---------------- going back: swipe from the left edge, or the phone's back gesture/button ----------------
+   One step back at a time: close a list or calendar, then a window, then the page you opened. */
+let editDirty = false;
+document.addEventListener('input', (e) => { if (e.target.closest('#modal form, form[data-form="creport"], form[data-form="tpl-save"]')) editDirty = true; }, true);
+function appBack() {
+  if (document.getElementById('calendar')) { closeCalendar(); return true; }
+  if (document.getElementById('picker')) { closePicker(); return true; }
+  if ($('#modal .modal')) {
+    if ($('#modal form') && editDirty && !confirm('Close without saving?')) return true;
+    editDirty = false; closeModal(); return true;
+  }
+  const leave = (fn) => { if (editDirty && !confirm('Leave without saving?')) return true; editDirty = false; fn(); render(); toTop(); return true; };
+  if (ui.view === 'creports' && ui.cr) {
+    if (ui.cr.edit) return leave(() => { ui.cr.edit = null; ui.guests = []; });
+    if (ui.cr.tpl) return leave(() => { ui.cr.tpl = null; ui.cr.tplDraft = null; ui.cr.tplDirty = false; });
+    if (ui.cr.open) return leave(() => { ui.cr.open = null; });
+    if (ui.cr.stats) return leave(() => { ui.cr.stats = false; });
+  }
+  if (ui.ts) return leave(() => { ui.ts = null; });
+  if (ui.personId) return leave(() => { ui.personId = null; });
+  if (ui.view === 'memories') return leave(() => { if (ui.memory) ui.memory = null; else ui.view = ui.memBack && ui.memBack !== 'memories' ? ui.memBack : 'home'; });
+  if (ui.view !== 'home') return leave(() => { ui.view = 'home'; });
+  return false; // already on Home: nothing to go back to
+}
+// new page or window opened: nothing typed yet
+document.addEventListener('click', (e) => { if (e.target.closest('[data-act]') && !e.target.closest('form')) editDirty = false; }, true);
+document.addEventListener('submit', () => { editDirty = false; }, true);
+
+// the phone's back gesture/button: keep one extra history step so "back" stays inside the app
+let lastSwipeBack = 0;
+if (!window.PREVIEW) {
+  try { history.replaceState({ app: 'root' }, ''); history.pushState({ app: 'in' }, ''); } catch {}
+  window.addEventListener('popstate', () => {
+    if (Date.now() - lastSwipeBack < 700) { history.pushState({ app: 'in' }, ''); return; } // the swipe below already went back
+    if (appBack()) history.pushState({ app: 'in' }, '');
+    else history.back(); // on Home: let the phone leave the app
+  });
+}
+
+// swipe right from the left edge of the screen (like iPhone apps)
+(() => {
+  const EDGE = 28, GO = 70;
+  let s = null, arrow = null;
+  const reset = () => { s = null; if (arrow) { arrow.remove(); arrow = null; } };
+  document.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    if (e.touches.length !== 1 || t.clientX > EDGE || document.querySelector('.open-app')) return;
+    s = { x: t.clientX, y: t.clientY, dx: 0 };
+  }, { passive: true });
+  document.addEventListener('touchmove', (e) => {
+    if (!s) return;
+    const t = e.touches[0], dx = t.clientX - s.x, dy = Math.abs(t.clientY - s.y);
+    if (dy > 40 && dy > dx) return reset(); // scrolling up or down, not a back swipe
+    s.dx = dx;
+    if (dx > 10) {
+      if (!arrow) { arrow = document.createElement('div'); arrow.className = 'swipe-back'; arrow.innerHTML = icon('back'); document.body.appendChild(arrow); }
+      arrow.style.top = `${t.clientY}px`;
+      arrow.style.transform = `translate(${Math.min(dx, GO + 20) - 44}px, -50%)`;
+      arrow.classList.toggle('ready', dx >= GO);
+    }
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (s && s.dx >= GO) { lastSwipeBack = Date.now(); appBack(); }
+    reset();
+  });
+  document.addEventListener('touchcancel', reset);
+})();

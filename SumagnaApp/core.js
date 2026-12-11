@@ -576,6 +576,7 @@ const ICON_PATHS = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
 };
+ICON_PATHS.back = '<path d="M14.5 5.5 8 12l6.5 6.5"/>';
 ICON_PATHS.calendar = '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>';
 ICON_PATHS.trash = '<path d="M4.5 7h15M10 4h4M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>';
 ICON_PATHS.clipboard = '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5h6v3H9zM8.5 12h7M8.5 16h5"/>';

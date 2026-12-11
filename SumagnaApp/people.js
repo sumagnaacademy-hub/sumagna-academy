@@ -233,7 +233,7 @@ function viewPerson(id) {
         <div class="prof-id"><h2>${esc(p.name)}</h2><span class="pill ${stCls}">${esc(stLabel)}</span>
 
           ${p.joinedOn ? `<p class="muted small">Joined ${fmtDate(p.joinedOn, true)}</p>` : ''}
-          <div class="actions no-print">${edit ? `<button class="btn small" data-act="person-edit" data-id="${esc(p.id)}">Edit details</button><label class="btn small file-btn">${icon('camera')} Add pictures<input type="file" accept="image/*" multiple data-change="gallery-add" data-id="${esc(p.id)}" hidden></label>` : ''}<button class="btn small" data-act="person-pdf" data-id="${esc(p.id)}">${icon('download')} Export PDF</button><button class="btn small wa" data-act="person-share" data-id="${esc(p.id)}">${icon('whatsapp')} Share</button></div></div>
+          <div class="actions no-print profile-actions">${edit ? `<button class="btn small" data-act="person-edit" data-id="${esc(p.id)}">Edit details</button><label class="btn small file-btn">${icon('camera')} Add pictures<input type="file" accept="image/*" multiple data-change="gallery-add" data-id="${esc(p.id)}" hidden></label>` : ''}<button class="btn small" data-act="person-pdf" data-id="${esc(p.id)}">${icon('download')} Export PDF</button><button class="btn small wa" data-act="person-share" data-id="${esc(p.id)}">${icon('whatsapp')} Share</button></div></div>
       </div>
       ${trialBox}
       <dl class="bio">${bio.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>

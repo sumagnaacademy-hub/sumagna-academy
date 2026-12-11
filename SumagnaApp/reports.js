@@ -86,7 +86,7 @@ function viewCreports() {
   const typeChips = [['all', 'All'], ['match', 'Match'], ['training', 'Training'], ['programme', 'Programme'], ['period', 'End of period']];
   const statuses = [['all', 'Any status'], ['submitted', 'Waiting to be read'], ['reviewed', 'Read'], ['changes', 'Sent back'], ['draft', isLead() ? 'My drafts' : 'Drafts']];
   return `<div class="page-h"><h2>Coach reports</h2><span class="grow"></span>
-      <button class="btn" data-act="st-open">${icon('ball')} Top scorers</button>
+      <button class="btn" data-act="st-open">${icon('ball')} Goal involvements</button>
       ${isLead() ? `<button class="btn" data-act="tpl-open" data-t="match">${icon('edit')} Templates</button>` : ''}
       ${canPeopleEdit() ? '<button class="btn primary" data-act="cr-new">+ New report</button>' : ''}</div>
     ${isLead() && waiting ? `<div class="banner warn"><b>${waiting} report${waiting === 1 ? '' : 's'} waiting to be read.</b>&nbsp;<button class="link" data-act="cr-filter" data-k="status" data-v="submitted">Show reports waiting</button></div>` : ''}
@@ -145,7 +145,7 @@ function viewCreportForm({ id, type, from }) {
       ${playerPicker('bench', 'Substitutes on the bench', r?.bench || (r && !r.xi?.length ? r.lineup : []) || [], 'Tick the players on the bench.')}
       ${tallyField('goalsBy', 'Goal scorers', r?.goalsBy || [], true)}
       ${tallyField('assistsBy', 'Assists', r?.assistsBy || [], false)}
-      ${r?.scorers && !r?.goalsBy?.length ? `<p class="muted small">Written before: scorers “${esc(r.scorers)}”${r.assists ? `, assists “${esc(r.assists)}”` : ''}. Add them above so they count in Top scorers.</p>` : ''}
+      ${r?.scorers && !r?.goalsBy?.length ? `<p class="muted small">Written before: scorers “${esc(r.scorers)}”${r.assists ? `, assists “${esc(r.assists)}”` : ''}. Add them above so they count in Goal involvements.</p>` : ''}
       <div class="row2"><label>Player of the match<select name="motm"><option value="">Not chosen</option>${squad().map((p) => `<option value="${esc(p.id)}" ${r?.motm === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <label>Cards and injuries <span class="opt">(optional)</span><input name="cards" maxlength="400" value="${v('cards')}"></label></div>`;
   } else if (type === 'training') {
@@ -209,7 +209,7 @@ function viewCreport(r) {
       ${head}
       <dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       ${r.type === 'period' && r.summary ? summaryCards(r.summary) : ''}
-      ${r.type === 'period' && r.top?.length ? `<h3 class="cr-sec">Top scorers</h3>${topList(r.top)}` : ''}
+      ${r.type === 'period' && r.top?.length ? `<h3 class="cr-sec">Goal involvements</h3>${topList(r.top)}` : ''}
       ${r.type === 'match' && r.formation && r.xi?.some((s) => s.pid) ? `<div class="pitch-read">${pitchHTML(r.formation, r.xi, false)}</div>` : ''}
       ${r.type === 'programme' ? programmeRead(r) : ''}
       ${r.type === 'programme' && r.sessions.length ? `<div class="table-wrap"><table class="ses-table"><thead><tr><th>Day / week</th><th>Focus</th><th class="r">Min</th><th>What</th></tr></thead><tbody>${r.sessions.map((x) => `<tr><td class="nowrap">${esc(x.day)}</td><td>${esc(x.focus)}</td><td class="r">${x.minutes === '' ? '' : x.minutes}</td><td class="pre">${esc(x.plan)}</td></tr>`).join('')}</tbody></table></div>` : ''}
@@ -314,8 +314,8 @@ function buildCreportPdf(doc, r) {
     });
   }
   if (r.type === 'period' && r.top?.length) {
-    k.heading('Top scorers');
-    k.table([['#', 10], ['Player', 110], ['Goals', 31, 'r'], ['Assists', 31, 'r']], r.top.map((x, i) => [String(i + 1), pname(x.pid), { t: String(x.g), bold: true }, String(x.a)]));
+    k.heading('Goal involvements');
+    k.table([['#', 10], ['Player', 92], ['G+A', 27, 'r'], ['Goals', 27, 'r'], ['Assists', 26, 'r']], r.top.map((x, i) => [String(i + 1), pname(x.pid), { t: String(x.g + x.a), bold: true }, String(x.g), String(x.a)]));
   }
   if (r.type === 'period' && r.summary) {
     const s = r.summary; k.y += 2;
@@ -726,11 +726,11 @@ function scorerTable(matches) {
     for (const pid of new Set(r.lineup || [])) row(pid).apps++;
     if (r.motm) row(r.motm).motm++;
   }
-  return [...t.values()].filter((x) => x.goals || x.assists || x.apps || x.motm).sort((a, b) => b.goals - a.goals || b.assists - a.assists || b.apps - a.apps || pname(a.pid).localeCompare(pname(b.pid)));
+  return [...t.values()].filter((x) => x.goals || x.assists || x.apps || x.motm).sort((a, b) => (b.goals + b.assists) - (a.goals + a.assists) || b.goals - a.goals || b.assists - a.assists || b.apps - a.apps || pname(a.pid).localeCompare(pname(b.pid)));
 }
-const topList = (top) => `<ol class="top-list">${top.map((x) => `<li><span>${esc(pname(x.pid))}</span><b>${x.g} goal${x.g === 1 ? '' : 's'}</b>${x.a ? `<span class="muted small">${x.a} assist${x.a === 1 ? '' : 's'}</span>` : ''}</li>`).join('')}</ol>`;
+const topList = (top) => `<ol class="top-list">${top.map((x) => `<li><span>${esc(pname(x.pid))}</span><b>${x.g + x.a} G+A</b><span class="muted small">${x.g} goal${x.g === 1 ? '' : 's'} · ${x.a} assist${x.a === 1 ? '' : 's'}</span></li>`).join('')}</ol>`;
 
-/* ---------------- Top scorers (term, season, year) ---------------- */
+/* ---------------- Goal involvements: goals + assists (term, season, year) ---------------- */
 function statPeriods() {
   const y = new Date().getFullYear(), m = new Date().getMonth(), seasonStart = m >= 7 ? y : y - 1;
   const list = [
@@ -758,16 +758,16 @@ function viewScorers() {
   const s = ui.cr.st ||= { period: 'season', team: '', from: '', to: '' }, range = statRange(), ms = statMatches(range, s.team), tab = scorerTable(ms);
   const scored = ms.filter(hasScore), oldText = ms.filter((r) => !r.goalsBy?.length && r.scorers).length;
   return `<button class="link back" data-act="st-close">‹ Back to reports</button>
-    <div class="page-h"><h2>Top scorers</h2><span class="grow"></span>${tab.length ? `<button class="btn" data-act="st-pdf">${icon('download')} Export PDF</button>` : ''}</div>
+    <div class="page-h"><h2>Goal involvements</h2><span class="grow"></span>${tab.length ? `<button class="btn" data-act="st-pdf">${icon('download')} Export PDF</button>` : ''}</div>
     <div class="filters cr-filters">
       <select data-change="st-period" aria-label="Period">${statPeriods().map((p) => `<option value="${esc(p.id)}" ${p.id === s.period ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>
       <select data-change="st-team" aria-label="Team"><option value="">All teams</option>${teams().map((t) => `<option ${t === s.team ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
     ${s.period === 'custom' ? `<div class="row2"><label>From<input type="date" value="${esc(range.from)}" data-change="st-from"></label><label>To<input type="date" value="${esc(range.to)}" data-change="st-to"></label></div>` : ''}
     <div class="cards">${card('Matches', String(ms.length), '', scored.length ? `${scored.filter((r) => r.goalsFor > r.goalsAgainst).length} won · ${scored.filter((r) => r.goalsFor === r.goalsAgainst).length} drawn · ${scored.filter((r) => r.goalsFor < r.goalsAgainst).length} lost` : '')}
       ${card('Goals', scored.length ? `${scored.reduce((a, r) => a + r.goalsFor, 0)}–${scored.reduce((a, r) => a + r.goalsAgainst, 0)}` : '—', '', 'scored – conceded')}</div>
-    ${tab.length ? `<section class="panel"><div class="table-wrap"><table class="st-table"><thead><tr><th>#</th><th>Player</th><th class="r">Goals</th><th class="r"><abbr title="Assists">Ast</abbr></th><th class="r"><abbr title="Matches played">Apps</abbr></th><th class="r"><abbr title="Player of the match">POTM</abbr></th></tr></thead><tbody>
-        ${tab.map((x, i) => `<tr><td class="muted">${i + 1}</td><td>${isGuest(x.pid) ? esc(pname(x.pid)) : `<button class="link" data-act="open-person" data-id="${esc(x.pid)}">${esc(pname(x.pid))}</button>`}</td><td class="r"><b>${x.goals}</b></td><td class="r">${x.assists}</td><td class="r">${x.apps}</td><td class="r">${x.motm}</td></tr>`).join('')}</tbody></table></div>
-      <p class="muted small">From ${ms.length} match report${ms.length === 1 ? '' : 's'} sent between ${fmtDate(range.from, true)} and ${fmtDate(range.to, true)}${s.team ? ' for ' + esc(s.team) : ''}. Ast = assists. Apps = matches played (starting team or bench). POTM = player of the match.${oldText ? ` ${oldText} older report${oldText === 1 ? ' has' : 's have'} scorers written as text only and ${oldText === 1 ? 'is' : 'are'} not counted.` : ''}</p></section>`
+    ${tab.length ? `<section class="panel"><div class="table-wrap"><table class="st-table"><thead><tr><th>#</th><th>Player</th><th class="r"><abbr title="Goals + assists">G+A</abbr></th><th class="r"><abbr title="Goals">G</abbr></th><th class="r"><abbr title="Assists">A</abbr></th><th class="r"><abbr title="Matches played">Apps</abbr></th><th class="r"><abbr title="Player of the match">POTM</abbr></th></tr></thead><tbody>
+        ${tab.map((x, i) => `<tr><td class="muted">${i + 1}</td><td>${isGuest(x.pid) ? esc(pname(x.pid)) : `<button class="link" data-act="open-person" data-id="${esc(x.pid)}">${esc(pname(x.pid))}</button>`}</td><td class="r"><b>${x.goals + x.assists}</b></td><td class="r">${x.goals}</td><td class="r">${x.assists}</td><td class="r">${x.apps}</td><td class="r">${x.motm}</td></tr>`).join('')}</tbody></table></div>
+      <p class="muted small">From ${ms.length} match report${ms.length === 1 ? '' : 's'} sent between ${fmtDate(range.from, true)} and ${fmtDate(range.to, true)}${s.team ? ' for ' + esc(s.team) : ''}. G+A = goal involvements (goals + assists). G = goals, A = assists, Apps = matches played (starting team or bench), POTM = player of the match.${oldText ? ` ${oldText} older report${oldText === 1 ? ' has' : 's have'} scorers written as text only and ${oldText === 1 ? 'is' : 'are'} not counted.` : ''}</p></section>`
       : `<p class="empty">${ms.length ? 'No scorers recorded in these match reports.' : 'No match reports in this period.'}</p>`}`;
 }
 function playerStats(pid) {
@@ -775,19 +775,19 @@ function playerStats(pid) {
   if (!all.some((r) => (r.lineup || []).includes(pid) || (r.goalsBy || []).some((x) => x.pid === pid))) return '';
   const y = String(new Date().getFullYear()), cell = (list) => { const t = scorerTable(list).find((x) => x.pid === pid) || { goals: 0, assists: 0, apps: 0, motm: 0 }; return t; };
   const a = cell(all), t = cell(all.filter((r) => r.date.startsWith(y)));
-  return `<section class="panel"><div class="panel-h"><h3>Matches</h3><button class="btn small" data-act="st-open">Top scorers</button></div>
-    <div class="cards">${card(`Goals in ${y}`, String(t.goals), '', `${a.goals} in total`)}${card(`Assists in ${y}`, String(t.assists), '', `${a.assists} in total`)}${card(`Played in ${y}`, String(t.apps), '', `${a.apps} in total`)}${card('Player of the match', String(a.motm), '', 'in total')}</div></section>`;
+  return `<section class="panel"><div class="panel-h"><h3>Matches</h3><button class="btn small" data-act="st-open">Goal involvements</button></div>
+    <div class="cards">${card(`Goal involvements in ${y}`, String(t.goals + t.assists), '', `${t.goals} goals + ${t.assists} assists · ${a.goals + a.assists} in total`)}${card(`Goals in ${y}`, String(t.goals), '', `${a.goals} in total`)}${card(`Assists in ${y}`, String(t.assists), '', `${a.assists} in total`)}${card(`Played in ${y}`, String(t.apps), '', `${a.apps} in total`)}${card('Player of the match', String(a.motm), '', 'in total')}</div></section>`;
 }
 function buildScorersPdf(doc) {
   const k = pdfKit(doc), s = ui.cr.st, range = statRange(), ms = statMatches(range, s.team), tab = scorerTable(ms), scored = ms.filter(hasScore);
-  k.header('Top scorers', `${range.label}${s.team ? ' · ' + s.team : ''}`);
+  k.header('Goal involvements', `${range.label}${s.team ? ' · ' + s.team : ''}`);
   k.cards([['Matches', String(ms.length), scored.length ? `${scored.filter((r) => r.goalsFor > r.goalsAgainst).length} won, ${scored.filter((r) => r.goalsFor === r.goalsAgainst).length} drawn, ${scored.filter((r) => r.goalsFor < r.goalsAgainst).length} lost` : ''],
     ['Goals', scored.length ? `${scored.reduce((a, r) => a + r.goalsFor, 0)} - ${scored.reduce((a, r) => a + r.goalsAgainst, 0)}` : '-', 'scored - conceded']]);
   k.heading('Players');
-  k.table([['#', 10], ['Player', 80], ['Goals', 23, 'r'], ['Assists', 23, 'r'], ['Played', 23, 'r'], ['POTM', 23, 'r']], tab.map((x, i) => [String(i + 1), pname(x.pid), { t: String(x.goals), bold: true }, String(x.assists), String(x.apps), String(x.motm)]));
+  k.table([['#', 10], ['Player', 72], ['G+A', 20, 'r'], ['Goals', 20, 'r'], ['Assists', 20, 'r'], ['Played', 20, 'r'], ['POTM', 20, 'r']], tab.map((x, i) => [String(i + 1), pname(x.pid), { t: String(x.goals + x.assists), bold: true }, String(x.goals), String(x.assists), String(x.apps), String(x.motm)]));
   k.heading(`Matches (${ms.length})`);
   k.table([['Date', 28], ['Match', 74], ['Score', 22, 'r'], ['Scorers', 58]], ms.map((r) => [fmtDate(r.date, true), `${r.team ? r.team + ' ' : ''}v ${r.opponent || '-'}`, hasScore(r) ? `${r.goalsFor} - ${r.goalsAgainst}` : '-', r.goalsBy?.length ? tallyText(r.goalsBy) : r.scorers || '-']));
-  k.footer(`${club().name} · Top scorers · ${range.label}`);
+  k.footer(`${club().name} · Goal involvements · ${range.label}`);
 }
 Object.assign(ACTIONS, {
   'st-open': () => { ui.view = 'creports'; ui.personId = null; ui.cr.open = null; ui.cr.edit = null; ui.cr.stats = true; render(); toTop(); },
@@ -796,7 +796,7 @@ Object.assign(ACTIONS, {
     let blob;
     try { await loadPdfLib(); await pdfLogo(); const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }); buildScorersPdf(doc); blob = doc.output('blob'); }
     catch (e) { console.error(e); return toast('Could not make the PDF'); }
-    const name = `${club().name} - Top scorers - ${statRange().label}.pdf`.replace(/[\\/:*?"<>|]/g, '').replace(/[–]/g, '-');
+    const name = `${club().name} - Goal involvements - ${statRange().label}.pdf`.replace(/[\\/:*?"<>|]/g, '').replace(/[–]/g, '-');
     await shareOrSave(blob, name);
   },
 });
