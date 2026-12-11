@@ -167,7 +167,7 @@ function viewCategories() {
   const list = categories(), edit = canFinanceEdit();
   return `<section class="panel"><h3>Spending categories</h3>
     <p class="muted small">Categories group the budget items and expenses, and give the colours in the charts and reports.${edit ? ' Use the arrows to change the order they appear in.' : ''}</p>
-    ${edit ? `<form data-form="cat-add" class="inline-form" style="margin:0 0 .75rem"><label class="grow">New category<input name="name" required maxlength="40" placeholder="e.g. Physio"></label><button class="btn primary">Add</button></form>` : ''}
+    ${edit ? `<form data-form="cat-add" class="inline-form" style="margin:0 0 .75rem"><label class="grow">New category<input name="name" required maxlength="40"></label><button class="btn primary">Add</button></form>` : ''}
     ${list.length ? `<ul class="catlist">${list.map((x, i) => { const n = catUse(x.id); return `<li><div class="grow"><b>${esc(x.name)}</b><div class="cat-n">${n ? `Used ${n} time${n === 1 ? '' : 's'}` : 'Not used yet'}</div></div>
       ${edit ? `<span class="cat-order"><button class="btn small" data-act="cat-move" data-id="${esc(x.id)}" data-n="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(x.name)} up">↑</button><button class="btn small" data-act="cat-move" data-id="${esc(x.id)}" data-n="1" ${i === list.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(x.name)} down">↓</button></span>
       <button class="btn small" data-act="cat-rename" data-id="${esc(x.id)}">Rename</button>${n ? '' : `<button class="btn small danger" data-act="cat-delete" data-id="${esc(x.id)}">Delete</button>`}` : ''}</li>`; }).join('')}</ul>` : '<p class="empty">No categories yet.</p>'}
@@ -254,7 +254,7 @@ function reviewBanner(m) {
     if (role() === 'td') return `<div class="review-bar waiting"><div class="grow"><b>Ready for your review</b><div class="muted small">${who}${s.p.review.message ? ` · “${esc(s.p.review.message)}”` : ''}</div></div>
       <button class="btn small primary" data-act="review-decide" data-s="approved">Approve</button><button class="btn small" data-act="review-decide" data-s="changes">Ask for changes</button></div>`;
     return `<div class="review-bar waiting"><div class="grow"><b>Waiting for the director's review</b><div class="muted small">${who}</div></div>
-      ${admin ? `<a class="btn small wa" href="${wa(`*Sumagna Academy*\nThe ${summary} It's ready for your review in the app.\n\nIn the app: Finances → Budget → ${monthLabel(m)}${appUrl() ? `\nLink: ${appUrl()}#budget-${m}` : ''}`)}" target="_blank" rel="noopener">${icon('whatsapp')} Tell the director</a>` : ''}
+      ${admin ? `<button class="btn small wa" data-act="wa-budget" data-m="${m}">${icon('whatsapp')} Tell the director</button>` : ''}
 </div>`;
   }
   const by = `${esc(s.rv.byName || 'Director')} · ${fmtDate(s.rv.at.slice(0, 10), true)}`;
@@ -345,12 +345,12 @@ function txModal(tx, preset = {}) {
   const linked = tx.planItemId ? R.all('plan').flatMap((p) => p.items).find((i) => i.id === tx.planItemId) : null;
   openModal(`<h2>${isNew ? 'Add expense' : 'Edit expense'}</h2>
     <form data-form="tx" data-id="${isNew ? '' : esc(tx.id)}">
-      <label>What was it for?<input name="note" maxlength="200" value="${esc(tx.note)}" placeholder="e.g. 3 balls"></label>
+      <label>What was it for?<input name="note" maxlength="200" value="${esc(tx.note)}"></label>
       <div class="row2"><label>Amount<input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(tx.amount)}"></label>
         <label>Category<select name="categoryId" required data-change="cat-pick">${catOptions(tx.categoryId)}</select></label></div>
       <div class="row2"><label>Date<input name="date" type="date" required value="${esc(tx.date)}"></label>
         <label>Paid via<select name="method">${METHODS.map((x) => `<option ${x === tx.method ? 'selected' : ''}>${x}</option>`).join('')}</select></label></div>
-      <label>Notes <span class="opt">(optional)</span><textarea name="details" rows="2" maxlength="500" placeholder="e.g. Bought at Kejetia market, receipt with coach">${esc(tx.details || '')}</textarea></label>
+      <label>Notes <span class="opt">(optional)</span><textarea name="details" rows="2" maxlength="500">${esc(tx.details || '')}</textarea></label>
       ${linked ? `<p class="muted small">From the budget item "${esc(linked.label)}" (budgeted ${money(linked.amount)}). Deleting this marks the item as not paid.</p>` : ''}
       ${isNew ? `<label class="check" style="margin-bottom:.5rem"><input type="checkbox" name="again" ${preset.again ? 'checked' : ''}> Add another after saving</label>` : ''}
       <div class="actions">${!isNew ? `<button type="button" class="btn danger" data-act="tx-delete" data-id="${esc(tx.id)}">Delete</button>` : ''}<span class="grow"></span>
@@ -361,7 +361,7 @@ function itemModal(item) {
   item = item || { label: '', categoryId: '', amount: '' };
   openModal(`<h2>${isNew ? 'Add budget item' : 'Edit budget item'}</h2><p class="muted small">${esc(monthLabel(ui.month))}</p>
     <form data-form="item" data-id="${isNew ? '' : esc(item.id)}">
-      <label>Item<input name="label" required maxlength="120" value="${esc(item.label)}" placeholder="e.g. Foodstuff (for 7)"></label>
+      <label>Item<input name="label" required maxlength="120" value="${esc(item.label)}"></label>
       <div class="row2"><label>Amount<input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(item.amount)}"></label>
         <label>Category<select name="categoryId" required data-change="cat-pick">${catOptions(item.categoryId)}</select></label></div>
       <div class="actions">${!isNew ? `<button type="button" class="btn danger" data-act="item-delete" data-id="${esc(item.id)}">Delete</button>` : ''}<span class="grow"></span>
@@ -374,7 +374,7 @@ function recvModal(r) {
   r = r || { label: '', amount: '' };
   openModal(`<h2>${isNew ? 'Money received' : 'Edit money received'}</h2><p class="muted small">Money given towards the ${esc(monthLabel(ui.month))} budget. It is taken off the total still needed.</p>
     <form data-form="recv" data-id="${isNew ? '' : esc(r.id)}">
-      <label>From / description<input name="label" required maxlength="120" value="${esc(r.label)}" placeholder="e.g. Donation from a sponsor"></label>
+      <label>From / description<input name="label" required maxlength="120" value="${esc(r.label)}"></label>
       <label>Amount<input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(r.amount)}"></label>
       <div class="actions">${!isNew ? `<button type="button" class="btn danger" data-act="recv-delete" data-id="${esc(r.id)}">Delete</button>` : ''}<span class="grow"></span>
         <button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Save</button></div></form>`);
@@ -399,13 +399,13 @@ Object.assign(ACTIONS, {
     if (!canFinanceEdit()) return;
     openModal(`<h2>Send ${esc(monthLabel(ui.month))} budget for review</h2>
       <p class="muted">The club director sees it in the app and can approve it or ask for changes. Total: <b>${money(planned(ui.month))}</b>.</p>
-      <form data-form="review-send"><label>Message for the director <span class="opt">(optional)</span><textarea name="message" rows="2" maxlength="500" placeholder="e.g. Uniforms added for the 4 new boys"></textarea></label>
+      <form data-form="review-send"><label>Message for the director <span class="opt">(optional)</span><textarea name="message" rows="2" maxlength="500"></textarea></label>
       <div class="actions"><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Send for review</button></div></form>`);
   },
   'review-decide': (el) => {
     const approve = el.dataset.s === 'approved';
     openModal(`<h2>${approve ? 'Approve' : 'Ask for changes to'} the ${esc(monthLabel(ui.month))} budget</h2>
-      <form data-form="review-decide" data-s="${approve ? 'approved' : 'changes'}"><label>${approve ? 'Comment' : 'What should change?'} ${approve ? '<span class="opt">(optional)</span>' : ''}<textarea name="comment" rows="3" maxlength="1000" ${approve ? '' : 'required'} placeholder="${approve ? 'e.g. Fine, go ahead' : 'e.g. Reduce transport, we have the bus this month'}"></textarea></label>
+      <form data-form="review-decide" data-s="${approve ? 'approved' : 'changes'}"><label>${approve ? 'Comment' : 'What should change?'} ${approve ? '<span class="opt">(optional)</span>' : ''}<textarea name="comment" rows="3" maxlength="1000" ${approve ? '' : 'required'}></textarea></label>
       <div class="actions"><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">${approve ? 'Approve budget' : 'Send back'}</button></div></form>`);
   },
   'tx-new': () => txModal(),
@@ -423,7 +423,7 @@ Object.assign(ACTIONS, {
   'recv-new': () => recvModal(),
   'recv-edit': (el) => { const r = plan(ui.month)?.received.find((x) => x.id === el.dataset.id); if (r && canFinanceEdit()) recvModal(r); },
   'recv-delete': async (el) => { if (!confirm('Delete this entry?')) return; const p = plan(ui.month); p.received = p.received.filter((r) => r.id !== el.dataset.id); await savePlan(p); closeModal(); render(); },
-  'note-edit': () => { const p = ensurePlan(ui.month); openModal(`<h2>Note for ${esc(monthLabel(ui.month))}</h2><form data-form="note"><label>Note<textarea name="note" rows="3" maxlength="300" placeholder="e.g. School vacates on 11th December">${esc(p.note)}</textarea></label><div class="actions"><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Save</button></div></form>`); },
+  'note-edit': () => { const p = ensurePlan(ui.month); openModal(`<h2>Note for ${esc(monthLabel(ui.month))}</h2><form data-form="note"><label>Note<textarea name="note" rows="3" maxlength="300">${esc(p.note)}</textarea></label><div class="actions"><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Save</button></div></form>`); },
   'pay-item': async (el) => { const i = findItem(el.dataset.id); if (i && !expenseFor(i)) { await R.save('expense', newExpenseFromItem(i, ui.month)); render(); toast('Marked as paid'); } },
   'pay-all': async () => {
     const todo = planItems(ui.month).filter((i) => !expenseFor(i));
@@ -519,7 +519,7 @@ function pdfKit(doc) {
   k.header = (title, sub) => {
     const c = club(), logo = c.logo || CLUB.logo;
     doc.setFillColor(...BLUE); doc.rect(0, 0, W, 30, 'F');
-    if (imgType(logo)) { doc.setFillColor(255, 255, 255); doc.circle(M + 10, 15, 10, 'F'); try { doc.addImage(logo, imgType(logo), M + 1.5, 6.5, 17, 17); } catch (e) { /* no logo */ } }
+    if (imgType(logo)) drawPdfLogo(doc, M, 5, 20);
     k.T(c.name || CLUB.name, M + 25, 14, { bold: true, size: 16, color: [255, 255, 255] });
     k.T(title, M + 25, 21, { size: 10, color: [220, 228, 255] });
     k.T('Exported ' + fmtDate(todayISO(), true), W - M, 21, { size: 9, color: [220, 228, 255], align: 'right' });
@@ -669,7 +669,7 @@ async function exportFinancePdf() {
   if (!canFinanceView()) return;
   const year = ui.reportMode === 'year', label = year ? ui.month.slice(0, 4) : monthLabel(ui.month);
   let blob;
-  try { await loadPdfLib(); const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }); year ? buildYearPdf(doc, label) : buildMonthPdf(doc, ui.month); blob = doc.output('blob'); }
+  try { await loadPdfLib(); await pdfLogo(); const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }); year ? buildYearPdf(doc, label) : buildMonthPdf(doc, ui.month); blob = doc.output('blob'); }
   catch (e) { console.error(e); return toast('Could not make the PDF. ' + (navigator.onLine ? '' : 'Open the app once with internet, then try again.')); }
   const name = `${club().name} - finance report - ${label}.pdf`.replace(/[\\/:*?"<>|]/g, '');
   if (await shareOrSave(blob, name)) return;
@@ -698,5 +698,14 @@ Object.assign(FORMS, {
     if (reviewOf(m)) await R.remove('review-' + m);
     await R.remove(p.id);
     closeModal(); render(); toast(both ? `${monthLabel(m)} budget and ${ex.length} expense${ex.length === 1 ? '' : 's'} deleted` : `${monthLabel(m)} budget deleted`);
+  },
+});
+
+Object.assign(ACTIONS, {
+  'wa-budget': (el) => {
+    const m = el.dataset.m;
+    const summary = `${monthLabel(m)} budget: ${money(planned(m))}${received(m) ? `, ${money(received(m))} received, ${money(Math.max(planned(m) - received(m), 0))} still needed` : ''}.`;
+    const text = `*${club().name}*\nThe ${summary} It's ready for your review.\n\nIn the app: Finances → Budget → ${monthLabel(m)}${appUrl() ? `\nLink: ${appUrl()}#budget-${m}` : ''}`;
+    sharePdf({ text, name: `${club().name} - budget ${monthLabel(m)}.pdf`, make: () => { const d = newDoc(); buildMonthPdf(d, m); return d; } });
   },
 });

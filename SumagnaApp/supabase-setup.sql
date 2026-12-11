@@ -71,7 +71,7 @@ create index if not exists records_updated_at_id on public.records (updated_at, 
 
 alter table public.records drop constraint if exists records_kind_check;
 alter table public.records add constraint records_kind_check
-  check (kind in ('settings', 'category', 'plan', 'expense', 'person', 'photo', 'report', 'review', 'skilltest', 'gphoto', 'creport', 'rtemplate'));
+  check (kind in ('settings', 'category', 'plan', 'expense', 'person', 'photo', 'report', 'review', 'skilltest', 'gphoto', 'creport', 'rtemplate', 'album', 'video'));
 
 create or replace function public.is_finance(k text)
 returns boolean language sql immutable as $$ select k in ('expense', 'plan', 'category', 'review') $$;
@@ -167,6 +167,21 @@ begin
         raise exception 'Only the person who added this picture, the club director or the admin can change it';
       end if;
       new.data := new.data || jsonb_build_object('byId', old.data->'byId', 'byName', old.data->'byName', 'path', old.data->'path');
+    end if;
+  end if;
+
+  if new.kind in ('album', 'video') then
+    if new.kind = 'video' and (coalesce(new.data->>'url', '') !~ '^https://[^\s<>"]+$' or length(new.data->>'url') > 600) then
+      raise exception 'A video must be a web link starting with https://';
+    end if;
+    if tg_op = 'INSERT' then
+      new.data := new.data || jsonb_build_object('byId', auth.uid()::text,
+        'byName', (select coalesce(name, email) from public.profiles where id = auth.uid()));
+    else
+      if (old.data->>'byId') is distinct from auth.uid()::text and r not in ('admin', 'td') then
+        raise exception 'Only the person who added this, the club director or the admin can change it';
+      end if;
+      new.data := new.data || jsonb_build_object('byId', old.data->'byId', 'byName', old.data->'byName');
     end if;
   end if;
 

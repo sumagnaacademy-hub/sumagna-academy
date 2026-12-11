@@ -17,8 +17,8 @@ function render() {
   if (CLOUD && Auth.lastError && !Auth.profile) { app.innerHTML = viewSetupProblem(); return; }
   if (CLOUD && Auth.stale()) { app.innerHTML = viewReconnect(); return; }
   if (CLOUD && !['admin', 'td', 'coach'].includes(role())) { app.innerHTML = viewWaiting(); return; }
-  if (!TABS().some(([v]) => v === ui.view)) ui.view = 'home';
-  const views = { home: viewHome, players: viewPlayers, scouting: viewScouting, creports: viewCreports, money: viewMoney, more: viewMore };
+  if (!TABS().some(([v]) => v === ui.view) && !(ui.view === 'memories' && canPeopleEdit())) ui.view = 'home'; // Club memories is a page without its own tab
+  const views = { home: viewHome, players: viewPlayers, scouting: viewScouting, creports: viewCreports, memories: viewMemories, money: viewMoney, more: viewMore };
   const s = syncText(), c = club(), unread = unreadAlerts().length;
   const keepY = document.querySelector('.body > main')?.scrollTop || 0;
   app.innerHTML = `<div class="shell">
@@ -68,7 +68,7 @@ function viewSignIn() {
   }
   return `<div class="center"><div class="box">${head}
     <form data-form="sign-in" class="pin-form">
-      <label>Username<input name="who" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="e.g. kofi.mensah"></label>
+      <label>Username<input name="who" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
       <label>PIN<input name="secret" type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" maxlength="6" required autocomplete="current-password" class="pin-in" aria-label="6-digit PIN"></label>
       <button class="btn primary block">Sign in</button>
     </form>
@@ -136,6 +136,7 @@ function viewHome() {
       ${card('Reports this month', String(repsMonth))}
     </div>`;
   h += attentionSection();
+  h += memoriesHomeCard();
   if (canFinanceView() && R.get('settings')) {
     const sp = spent(m), pl = planned(m);
     h += `<section class="panel"><div class="panel-h"><h3>Finances: ${esc(monthName(m))}</h3><button class="link" data-act="view" data-v="money">Open ›</button></div>
@@ -169,6 +170,7 @@ function viewMore() {
   if (admin) h += `<section class="panel"><h3>Club</h3>
       <div class="logo-row"><img class="biglogo" src="${esc(c.logo || CLUB.logo)}" alt=""><div><button class="btn" data-act="pick-logo">Change logo</button>${c.logo && c.logo !== CLUB.logo ? '<button class="btn" data-act="reset-logo">Use Sumagna logo</button>' : ''}</div></div>
       <form data-form="club"><div class="row2"><label>Club name<input name="name" required maxlength="60" value="${esc(c.name)}"></label><label>Currency<input name="currency" maxlength="5" value="${esc(c.currency)}"></label></div><button class="btn primary">Save</button></form></section>
+    ${canPeopleEdit() ? `<section class="panel"><div class="panel-h"><h3>Club memories</h3><button class="btn small" data-act="memories-open">${icon('camera')} Open</button></div><p class="muted small">Team photos and the club's history, album by album.</p></section>` : ''}
     ${R.get('settings') ? `<section class="panel"><div class="panel-h"><h3>Spending categories</h3><button class="btn small" data-act="go-categories">Manage categories</button></div><p class="muted small">${categories().length} categories. Add, rename or reorder them under Finances → Categories.</p></section>` : ''}
     <section class="panel"><h3>Backup</h3>
       <p class="muted small">${CLOUD ? 'Downloads a complete copy of the shared database (not just this phone).' : 'Everything is kept on this device only, so save a backup regularly.'} Do this once a month and keep the file somewhere private.</p>
@@ -194,7 +196,7 @@ function staffModal() {
   openModal(`<h2>Add staff member</h2>
     <form data-form="staff-new">
       <div class="row2"><label>First name<input name="firstName" required maxlength="40" data-input="staff-name"></label><label>Last name<input name="lastName" required maxlength="40" data-input="staff-name"></label></div>
-      <div class="row2"><label>Username<input name="username" required minlength="3" maxlength="30" autocapitalize="none" spellcheck="false" placeholder="first.last"></label>
+      <div class="row2"><label>Username<input name="username" required minlength="3" maxlength="30" autocapitalize="none" spellcheck="false"></label>
         <label>Role<select name="role" required><option value="coach">Coach</option><option value="td">Club director</option><option value="admin">Admin</option></select></label></div>
       <div class="row2"><label>6-digit PIN<input name="pin" type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" maxlength="6" required autocomplete="new-password"></label>
         <label>Repeat PIN<input name="pin2" type="password" inputmode="numeric" pattern="[0-9]*" minlength="6" maxlength="6" required autocomplete="new-password"></label></div>
@@ -237,7 +239,7 @@ async function loadUsers() {
 /* ---------------- actions & forms ---------------- */
 Object.assign(ACTIONS, {
   'modal-close': closeModal,
-  view: (el) => { ui.view = el.dataset.v; ui.personId = null; ui.ts = null; if (ui.cr) { ui.cr.open = null; ui.cr.edit = null; ui.cr.tpl = null; } render(); toTop(); if (ui.view === 'more' && isAdmin()) loadUsers(); },
+  view: (el) => { ui.view = el.dataset.v; ui.personId = null; ui.ts = null; ui.memory = null; if (ui.cr) { ui.cr.open = null; ui.cr.edit = null; ui.cr.tpl = null; ui.cr.stats = false; } render(); toTop(); if (ui.view === 'more' && isAdmin()) loadUsers(); },
   'go-person': (el) => { const p = person(el.dataset.id); ui.view = isTrialist(p) || p.status === 'not-selected' ? 'scouting' : 'players'; ui.personId = p.id; render(); toTop(); },
   'sync-now': () => { if (!CLOUD) { toast('This device only: connect the shared database to sync.'); return; } Sync.state = 'idle'; Sync.now(); },
   'auth-mode': (el) => { ui.authMode = el.dataset.m; render(); },

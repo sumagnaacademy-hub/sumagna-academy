@@ -148,10 +148,21 @@ function clean(kind, d) {
     ['personId', 'summary', 'recommendation', 'authorId', 'authorName', 'authorRole'].forEach((k) => { out[k] = str(d[k], k === 'summary' ? 4000 : 120); });
   }
   if (kind === 'gphoto') {
-    ['personId', 'path', 'caption', 'byId', 'byName', 'createdAt'].forEach((k) => { out[k] = str(d[k], k === 'caption' ? 300 : 120); });
+    ['personId', 'path', 'caption', 'byId', 'byName', 'createdAt', 'album', 'albumId'].forEach((k) => { out[k] = str(d[k], k === 'caption' ? 300 : 120); }); // album: team photos (no personId)
     out.thumb = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d.thumb || '') && d.thumb.length <= 80000 ? d.thumb : '';
     out.takenOn = isDate(d.takenOn) ? d.takenOn : '';
     if (!CLOUD && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(d.img || '')) out.img = d.img; else delete out.img; // full picture kept on the device only when not using the cloud
+  }
+  if (kind === 'album') { // club memories
+    out.name = str(d.name, 120); out.story = str(d.story, 4000); out.date = isDate(d.date) ? d.date : '';
+    out.players = (Array.isArray(d.players) ? d.players : []).map((x) => str(x, 80)).slice(0, 80);
+    out.cover = str(d.cover, 120); ['byId', 'byName', 'createdAt'].forEach((k) => { out[k] = str(d[k], 120); });
+  }
+  if (kind === 'video') { // video library
+    out.url = /^https:\/\/[^\s<>"]+$/.test(d.url || '') ? String(d.url).slice(0, 600) : '';
+    out.title = str(d.title, 200); out.notes = str(d.notes, 2000); out.age = str(d.age, 40);
+    out.themes = (Array.isArray(d.themes) ? d.themes : []).map((x) => str(x, 60)).filter(Boolean).slice(0, 12);
+    ['byId', 'byName', 'createdAt'].forEach((k) => { out[k] = str(d[k], 120); });
   }
   if (kind === 'rtemplate') {
     out.type = REPORT_TYPES[d.type] ? d.type : 'match';
@@ -176,13 +187,18 @@ function clean(kind, d) {
     // weekly training programme: header, daily routine, session structure, coaching focus, players' strength and weakness
     out.time = str(d.time, 60); out.theme = str(d.theme, 200); out.message = str(d.message, 500);
     out.routine = (Array.isArray(d.routine) ? d.routine : []).slice(0, 30).map((x) => ({ label: str(x?.label, 120), minutes: Number.isFinite(+x?.minutes) && x?.minutes !== '' ? Math.max(0, Math.min(300, Math.round(+x.minutes))) : '', note: str(x?.note, 500) })).filter((x) => x.label);
-    out.parts = (Array.isArray(d.parts) ? d.parts : []).slice(0, 12).map((x) => ({ label: str(x?.label, 120), minutes: Number.isFinite(+x?.minutes) && x?.minutes !== '' ? Math.max(0, Math.min(300, Math.round(+x.minutes))) : '', what: str(x?.what, 4000), points: str(x?.points, 4000), progression: str(x?.progression, 2000) })).filter((x) => x.label || x.what);
+    out.parts = (Array.isArray(d.parts) ? d.parts : []).slice(0, 12).map((x) => ({ videos: (Array.isArray(x?.videos) ? x.videos : []).map((v) => str(v, 80)).slice(0, 8), label: str(x?.label, 120), minutes: Number.isFinite(+x?.minutes) && x?.minutes !== '' ? Math.max(0, Math.min(300, Math.round(+x.minutes))) : '', what: str(x?.what, 4000), points: str(x?.points, 4000), progression: str(x?.progression, 2000) })).filter((x) => x.label || x.what);
     const fw = d.focusWeek && typeof d.focusWeek === 'object' ? d.focusWeek : {};
     out.focusWeek = Object.fromEntries(['early', 'middle', 'later', 'final'].map((k) => [k, str(fw[k], 300)]));
     out.players = (Array.isArray(d.players) ? d.players : []).slice(0, 80).map((x) => ({ pid: str(x?.pid, 80), strength: str(x?.strength, 300), weakness: str(x?.weakness, 300) })).filter((x) => x.pid);
     // (older programmes) planned sessions
     out.sessions = (Array.isArray(d.sessions) ? d.sessions : []).slice(0, 120).map((s) => ({ day: str(s?.day, 80), focus: str(s?.focus, 40), minutes: Number.isFinite(+s?.minutes) && s?.minutes !== '' ? Math.max(0, Math.min(600, Math.round(+s.minutes))) : '', plan: str(s?.plan, 2000) })).filter((s) => s.day || s.plan);
     out.answers = (Array.isArray(d.answers) ? d.answers : []).slice(0, 40).map((a) => ({ id: str(a?.id, 60), q: str(a?.q, 200), kind: ['short', 'long', 'rating'].includes(a?.kind) ? a.kind : 'long', a: a?.kind === 'rating' ? (score(a?.a) || '') : str(a?.a, 6000) }));
+    // goals and assists per player ("og" = own goal by the other team)
+    const tally = (v) => (Array.isArray(v) ? v : []).slice(0, 30).map((x) => ({ pid: str(x?.pid, 80), n: Math.max(1, Math.min(20, Math.round(+x?.n || 1))) })).filter((x) => x.pid);
+    out.goalsBy = tally(d.goalsBy); out.assistsBy = tally(d.assistsBy);
+    out.guests = [...new Set((Array.isArray(d.guests) ? d.guests : []).map((x) => str(x, 60).replace(/\s+/g, ' ').trim()).filter(Boolean))].slice(0, 25);
+    out.top = (Array.isArray(d.top) ? d.top : []).slice(0, 10).map((x) => ({ pid: str(x?.pid, 80), g: Math.max(0, Math.round(+x?.g || 0)), a: Math.max(0, Math.round(+x?.a || 0)) })).filter((x) => x.pid);
     out.summary = d.summary && typeof d.summary === 'object' ? Object.fromEntries(['played', 'won', 'drawn', 'lost', 'gf', 'ga', 'sessions', 'avgPresent'].map((k) => [k, Number.isFinite(+d.summary[k]) ? +d.summary[k] : 0])) : null;
     out.review = d.review && typeof d.review === 'object' ? { status: ['reviewed', 'changes'].includes(d.review.status) ? d.review.status : 'reviewed', comment: str(d.review.comment, 2000), at: str(d.review.at, 40), byName: str(d.review.byName, 120), byRole: str(d.review.byRole, 20) } : null;
   }
@@ -628,4 +644,96 @@ if (IOS) {
     document.activeElement?.blur?.();
     pickForSelect(s);
   }, { passive: false });
+}
+
+/* ---------------- calendar ----------------
+   Replaces the phone's and browser's own date pickers (slow and old-looking) with one calendar:
+   a month of days, tap the month name to jump to any month or year, Today and Clear. */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoOf = (y, m, d) => `${y}-${pad2(m + 1)}-${pad2(d)}`;
+let calState = null;
+function openCalendar(input) {
+  closeCalendar(); closePicker();
+  const month = input.type === 'month';
+  const v = input.value || '', today = todayISO();
+  const base = month ? (/^\d{4}-\d{2}$/.test(v) ? v + '-01' : today) : (isDate(v) ? v : today);
+  calState = { input, month, y: +base.slice(0, 4), m: +base.slice(5, 7) - 1, view: month ? 'months' : 'days', min: input.min || '', max: input.max || '' };
+  const box = document.createElement('div');
+  box.id = 'calendar'; box.className = 'picker cal';
+  box.innerHTML = `<div class="picker-bg" data-cal="close"></div><div class="picker-sheet cal-sheet" role="dialog" aria-modal="true" aria-label="${esc(calLabel(input))}"></div>`;
+  document.body.appendChild(box);
+  box.addEventListener('click', calClick);
+  drawCalendar();
+  requestAnimationFrame(() => box.classList.add('open'));
+}
+function calLabel(input) {
+  return input.getAttribute('aria-label') || input.closest('label')?.childNodes[0]?.textContent?.trim() || (input.type === 'month' ? 'Choose a month' : 'Choose a date');
+}
+function drawCalendar() {
+  const s = calState; if (!s) return;
+  const sheet = document.querySelector('#calendar .cal-sheet'); if (!sheet) return;
+  const cur = s.input.value, today = todayISO(), out = (iso) => (s.min && iso < s.min) || (s.max && iso > s.max);
+  let body = '';
+  if (s.view === 'days') {
+    const first = new Date(s.y, s.m, 1), lead = (first.getDay() + 6) % 7, days = new Date(s.y, s.m + 1, 0).getDate();
+    let cells = '';
+    for (let i = 0; i < lead; i++) cells += '<span></span>';
+    for (let d = 1; d <= days; d++) {
+      const iso = isoOf(s.y, s.m, d);
+      cells += `<button type="button" class="cal-d ${iso === cur ? 'on' : ''} ${iso === today ? 'today' : ''}" data-cal="day" data-v="${iso}" ${out(iso) ? 'disabled' : ''} aria-label="${d} ${MONTHS[s.m]} ${s.y}" ${iso === cur ? 'aria-pressed="true"' : ''}>${d}</button>`;
+    }
+    body = `<div class="cal-h"><button type="button" class="cal-nav" data-cal="prev" aria-label="Previous month">‹</button>
+        <button type="button" class="cal-title" data-cal="years" aria-label="Choose month and year">${MONTHS[s.m]} ${s.y} <span aria-hidden="true">▾</span></button>
+        <button type="button" class="cal-nav" data-cal="next" aria-label="Next month">›</button></div>
+      <div class="cal-w" aria-hidden="true"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div>
+      <div class="cal-g">${cells}</div>`;
+  } else {
+    const yNow = new Date().getFullYear(), years = [];
+    for (let y = yNow + 5; y >= 1950; y--) years.push(y);
+    body = `<div class="cal-h"><b class="cal-title static">${s.month ? 'Choose a month' : 'Month and year'}</b></div>
+      <div class="cal-my"><div class="cal-years" role="listbox" aria-label="Year">${years.map((y) => `<button type="button" class="cal-y ${y === s.y ? 'on' : ''}" data-cal="year" data-v="${y}">${y}</button>`).join('')}</div>
+        <div class="cal-months" role="listbox" aria-label="Month">${MONTHS.map((mn, i) => { const iso = isoOf(s.y, i, 1), on = s.month ? cur === iso.slice(0, 7) : i === s.m; return `<button type="button" class="cal-m ${on ? 'on' : ''}" data-cal="mon" data-v="${i}" ${s.month && out(iso.slice(0, 7)) ? 'disabled' : ''}>${mn.slice(0, 3)}</button>`; }).join('')}</div></div>`;
+  }
+  sheet.innerHTML = `${body}<div class="cal-f">
+      <button type="button" class="btn small" data-cal="today">${s.month ? 'This month' : 'Today'}</button>
+      ${!s.input.required && cur ? '<button type="button" class="btn small" data-cal="clear">Clear</button>' : ''}
+      <span class="grow"></span><button type="button" class="btn small" data-cal="close">Cancel</button></div>`;
+  if (s.view !== 'days') sheet.querySelector('.cal-y.on')?.scrollIntoView({ block: 'center' });
+}
+function calSet(v) {
+  const s = calState; if (!s) return;
+  const input = s.input; closeCalendar();
+  if (input.value === v) return;
+  input.value = v;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function calClick(e) {
+  const b = e.target.closest('[data-cal]'); if (!b || b.disabled) return;
+  const s = calState, a = b.dataset.cal;
+  if (a === 'close') return closeCalendar();
+  if (a === 'prev' || a === 'next') { s.m += a === 'next' ? 1 : -1; if (s.m < 0) { s.m = 11; s.y--; } if (s.m > 11) { s.m = 0; s.y++; } return drawCalendar(); }
+  if (a === 'years') { s.view = 'months'; return drawCalendar(); }
+  if (a === 'year') { s.y = +b.dataset.v; return drawCalendar(); }
+  if (a === 'mon') { s.m = +b.dataset.v; if (s.month) return calSet(isoOf(s.y, s.m, 1).slice(0, 7)); s.view = 'days'; return drawCalendar(); }
+  if (a === 'day') return calSet(b.dataset.v);
+  if (a === 'today') return calSet(s.month ? todayISO().slice(0, 7) : todayISO());
+  if (a === 'clear') return calSet('');
+}
+function closeCalendar() { document.getElementById('calendar')?.remove(); calState = null; }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && calState) { e.stopPropagation(); closeCalendar(); } }, true);
+{
+  const isCal = (t) => t?.matches?.('input[type=date], input[type=month]') && !t.disabled && !t.readOnly;
+  let start = null;
+  document.addEventListener('touchstart', (e) => { start = isCal(e.target) ? { t: e.target, x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+  document.addEventListener('touchend', (e) => {
+    if (!start || start.t !== e.target || !isCal(e.target)) return;
+    const t = e.changedTouches[0];
+    if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return; // a scroll, not a tap
+    e.preventDefault(); document.activeElement?.blur?.(); openCalendar(e.target);
+  }, { passive: false });
+  // mouse: open the calendar on click; typing a date with the keyboard still works
+  document.addEventListener('mousedown', (e) => { if (isCal(e.target) && e.button === 0) { e.preventDefault(); openCalendar(e.target); } }, true);
+  document.addEventListener('click', (e) => { if (isCal(e.target) && e.detail > 0) e.preventDefault(); }, true);
 }

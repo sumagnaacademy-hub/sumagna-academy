@@ -76,7 +76,7 @@ function alertItem(a, opts = {}) {
   return `<li class="alert ${a.level} ${seen.has(a.id) ? '' : 'unread'}">
     <button class="alert-main" data-act="alert-open" data-id="${esc(a.id)}"><span class="dot" aria-hidden="true"></span>
       <span class="alert-t"><b>${esc(a.title)}</b><span class="tx-sub">${esc(a.body)}</span></span></button>
-    ${opts.share !== false ? `<a class="btn small wa" href="${waLink(alertText(a))}" target="_blank" rel="noopener" aria-label="Share “${esc(a.title)}” on WhatsApp">${icon('whatsapp')}<span>Share</span></a>` : ''}
+    ${opts.share !== false ? `<button class="btn small wa" data-act="wa-alert" data-id="${esc(a.id)}" aria-label="Share “${esc(a.title)}” on WhatsApp">${icon('whatsapp')}<span>Share</span></button>` : ''}
   </li>`;
 }
 function alertsModal() {
@@ -85,27 +85,33 @@ function alertsModal() {
   const shareList = list.filter((a) => a.level !== 'info' || !seen.has(a.id)).slice(0, 15);
   openModal(`<div class="panel-h"><h2>Alerts</h2><div class="actions" style="margin:0">${unread.length ? '<button class="btn small" data-act="alerts-read">Mark all read</button>' : ''}<button class="btn small" data-act="modal-close">Close</button></div></div>
     ${list.length ? `<ul class="alerts">${list.map((a) => alertItem(a)).join('')}</ul>
-      <div class="actions"><a class="btn wa" href="${waLink(summaryText(shareList.length ? shareList : list.slice(0, 15)))}" target="_blank" rel="noopener">${icon('whatsapp')} Send summary to WhatsApp</a></div>`
+      <div class="actions"><button class="btn wa" data-act="wa-summary" data-unread="1">${icon('whatsapp')} Send summary to WhatsApp</button></div>`
       : '<p class="muted">Nothing new. You will see new trialists, trials ending, new reports and budget reviews here.</p>'}
     ${notifySetupLine()}`, 'wide');
 }
+// A bell switch: notifications on or off for this phone
+function notifySwitch(on, act, note, disabled = false) {
+  return `<div class="notif-row"><span class="notif-ic ${on ? 'on' : ''}">${icon('bell')}</span>
+    <div class="grow"><b>Notifications on this phone: ${on ? 'On' : 'Off'}</b><div class="muted small">${note}</div></div>
+    <button class="switch ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="Notifications on this phone" data-act="${act}" ${disabled ? 'disabled' : ''}><span></span></button></div>`;
+}
 function notifySetupLine() {
   if (pushReady()) {
-    if (isIOS() && !isInstalled()) return '<p class="small notify-help"><b>Notifications on iPhone:</b> first add the app to your Home Screen (Safari → Share → <i>Add to Home Screen</i>), then open it from the Home Screen and tap the bell again to turn on notifications.</p>';
-    if (Notification.permission === 'granted' && pushOn) return '<p class="muted small">Notifications are on for this device, including when the app is closed. <button class="link" data-act="push-off">Turn off</button></p>';
-    if (Notification.permission === 'denied') return `<p class="muted small">Notifications are blocked for this app. To allow them, open ${isIOS() ? 'Settings → Notifications → Sumagna' : 'the browser or phone settings for this app'} and allow notifications.</p>`;
-    return '<p class="small"><button class="btn small primary" data-act="push-on">Turn on notifications</button> <span class="muted">Get new trialists, reports and budget reviews on this phone, even when the app is closed.</span></p>';
+    if (isIOS() && !isInstalled()) return notifySwitch(false, 'push-on', 'On iPhone, first add the app to your Home Screen (Safari → Share → <i>Add to Home Screen</i>), then open it from there and switch this on.', true);
+    if (Notification.permission === 'denied') return notifySwitch(false, 'push-on', `Blocked. To allow them, open ${isIOS() ? 'Settings → Notifications → Sumagna' : 'the phone or browser settings for this app'} and allow notifications.`, true);
+    const on = Notification.permission === 'granted' && pushOn;
+    return notifySwitch(on, on ? 'push-off' : 'push-on', on ? 'New trialists, reports and budget reviews arrive even when the app is closed.' : 'Switch on to get new trialists, reports and budget reviews, even when the app is closed.');
   }
   if (!('Notification' in window)) return '';
-  if (Notification.permission === 'granted') return '<p class="muted small">Notifications are on while the app is open.</p>';
-  if (Notification.permission === 'denied') return '<p class="muted small">Notifications are blocked for this app in your browser settings.</p>';
-  return '<p class="small"><button class="link" data-act="notify-enable">Turn on notifications</button> <span class="muted">while the app is open.</span></p>';
+  if (Notification.permission === 'denied') return notifySwitch(false, 'notify-enable', 'Blocked in your browser settings.', true);
+  const on = Notification.permission === 'granted';
+  return notifySwitch(on, on ? 'notify-info' : 'notify-enable', on ? 'Shown while the app is open. To stop them, block notifications for this site in the browser settings.' : 'Switch on to see alerts while the app is open.');
 }
 function attentionSection() {
   const list = buildAlerts().filter((a) => a.level !== 'info');
   if (!list.length) return '';
   return `<section class="panel attention"><div class="panel-h"><h3>Needs attention (${list.length})</h3>
-      <a class="btn small wa" href="${waLink(summaryText(list))}" target="_blank" rel="noopener">${icon('whatsapp')} Send all to WhatsApp</a></div>
+      <button class="btn small wa" data-act="wa-summary">${icon('whatsapp')} Send all to WhatsApp</button></div>
     <ul class="alerts">${list.map((a) => alertItem(a)).join('')}</ul></section>`;
 }
 
@@ -170,6 +176,7 @@ Object.assign(ACTIONS, {
     try { if (await enablePush()) toast('Notifications are on for this device'); } catch (e) { toast('Could not turn on notifications: ' + (e.message || e)); }
     if ($('#modal .modal')) alertsModal(); render();
   },
+  'notify-info': () => toast('To turn these off, block notifications for this site in your browser settings'),
   'push-off': async () => { await disablePush(); toast('Notifications turned off for this device'); if ($('#modal .modal')) alertsModal(); render(); },
   alerts: () => alertsModal(),
   'alerts-read': async () => { buildAlerts().forEach((a) => seen.add(a.id)); await saveSeen(); closeModal(); render(); },

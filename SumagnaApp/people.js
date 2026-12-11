@@ -123,8 +123,8 @@ function filterBar(view, base, shown) {
   const opts = (key, fn) => [...new Set(base.map(fn).filter(Boolean))].sort((a, b) => (key === 'year' ? b.localeCompare(a) : a.localeCompare(b)));
   const sel = (key, label, values) => `<label>${label}<select data-change="pf" data-view="${view}" data-k="${key}"><option value="">Any</option>${values.map((v) => `<option ${f[key] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
   const range = (a, b, label, unit) => `<div class="range"><div class="label-like">${label}</div><div class="range-in">
-      <input type="number" inputmode="numeric" placeholder="from" value="${esc(f[a])}" data-change="pf" data-view="${view}" data-k="${a}" aria-label="${label} from">
-      <span>–</span><input type="number" inputmode="numeric" placeholder="to" value="${esc(f[b])}" data-change="pf" data-view="${view}" data-k="${b}" aria-label="${label} to">${unit ? `<span class="muted small">${unit}</span>` : ''}</div></div>`;
+      <input type="number" inputmode="numeric" value="${esc(f[a])}" data-change="pf" data-view="${view}" data-k="${a}" aria-label="${label} from">
+      <span>–</span><input type="number" inputmode="numeric" value="${esc(f[b])}" data-change="pf" data-view="${view}" data-k="${b}" aria-label="${label} to">${unit ? `<span class="muted small">${unit}</span>` : ''}</div></div>`;
   const active = Object.keys(FILTER_LABELS).filter((k) => f[k] !== '');
   return `<form class="finder" data-form="pf-search" data-view="${view}">
     <div class="finder-row">
@@ -233,7 +233,7 @@ function viewPerson(id) {
         <div class="prof-id"><h2>${esc(p.name)}</h2><span class="pill ${stCls}">${esc(stLabel)}</span>
 
           ${p.joinedOn ? `<p class="muted small">Joined ${fmtDate(p.joinedOn, true)}</p>` : ''}
-          <div class="actions no-print">${edit ? `<button class="btn small" data-act="person-edit" data-id="${esc(p.id)}">Edit details</button>` : ''}<button class="btn small" data-act="person-pdf" data-id="${esc(p.id)}">${icon('download')} Export PDF</button></div></div>
+          <div class="actions no-print">${edit ? `<button class="btn small" data-act="person-edit" data-id="${esc(p.id)}">Edit details</button><label class="btn small file-btn">${icon('camera')} Add pictures<input type="file" accept="image/*" multiple data-change="gallery-add" data-id="${esc(p.id)}" hidden></label>` : ''}<button class="btn small" data-act="person-pdf" data-id="${esc(p.id)}">${icon('download')} Export PDF</button><button class="btn small wa" data-act="person-share" data-id="${esc(p.id)}">${icon('whatsapp')} Share</button></div></div>
       </div>
       ${trialBox}
       <dl class="bio">${bio.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
@@ -247,7 +247,9 @@ function viewPerson(id) {
     ${(() => { const f = canPeopleEdit() ? devFocusFor(p.id) : null; return f ? `<section class="panel dev-focus"><div class="panel-h"><h3>Working on</h3><button class="btn small" data-act="go-creport" data-id="${esc(f.r.id)}">Programme</button></div>
       <div class="dev-grid"><div><div class="muted small">Strength</div><b>${esc(f.strength || '—')}</b></div><div><div class="muted small">Weakness to work on</div><b>${esc(f.weakness || '—')}</b></div></div>
       <p class="muted small" style="margin:.4rem 0 0">From the training programme for the week of ${fmtDate(f.r.date, true)}${f.r.authorName ? ', by ' + esc(f.r.authorName) : ''}.</p></section>` : ''; })()}
+    ${canPeopleEdit() ? playerStats(p.id) : ''}
     ${gallerySection(p, edit)}
+    ${memoriesForPerson(p)}
     ${testsSection(p, edit)}
     <section class="panel"><div class="panel-h"><h3>Four Corner profile</h3></div>${reps.length ? cornersGrid(avgs, reps.length) : '<p class="muted">No reports yet.</p>'}</section>
     <section class="panel"><div class="panel-h"><h3>Reports (${reps.length})</h3>${edit ? `<button class="btn small primary" data-act="report-new" data-id="${esc(p.id)}">+ Add report</button>` : ''}</div>
@@ -273,19 +275,19 @@ function personModal(p, kind) {
       <div class="row2"><label>First name(s)<input name="firstName" required maxlength="60" autocomplete="off" value="${esc(splitName(p).first)}"></label>
         <label>Last name<input name="lastName" required maxlength="60" autocomplete="off" value="${esc(splitName(p).last)}"></label></div>
       <div class="row2"><label>Date of birth<input name="dob" type="date" value="${esc(p.dob)}" max="${todayISO()}"></label>
-        <label>Position<input name="position" list="positions" maxlength="40" value="${esc(p.position)}" placeholder="e.g. Winger"></label></div>
+        <label>Position<input name="position" list="positions" maxlength="40" value="${esc(p.position)}"></label></div>
       <datalist id="positions">${POSITIONS.map((x) => `<option value="${x}">`).join('')}</datalist>
       <div class="label-like">Preferred foot</div>
       <div class="seg three">${['Right', 'Left', 'Both'].map((f) => `<label><input type="radio" name="foot" value="${f}" ${p.foot === f ? 'checked' : ''}><span>${f}</span></label>`).join('')}</div>
       <div class="row2"><label>Height (cm)<input name="height" type="number" inputmode="decimal" min="80" max="230" step="0.5" value="${esc(p.height)}"></label>
         <label>Weight (kg)<input name="weight" type="number" inputmode="decimal" min="15" max="150" step="0.1" value="${esc(p.weight)}"></label></div>
-      <div class="row2"><label>Region<input name="region" list="regions" maxlength="40" value="${esc(p.region)}" placeholder="e.g. Ashanti"></label>
-        <label>City / town<input name="city" maxlength="60" value="${esc(p.city)}" placeholder="e.g. Kumasi"></label></div>
+      <div class="row2"><label>Region<input name="region" list="regions" maxlength="40" value="${esc(p.region)}"></label>
+        <label>City / town<input name="city" maxlength="60" value="${esc(p.city)}"></label></div>
       <datalist id="regions">${REGIONS.map((x) => `<option value="${x}">`).join('')}</datalist>
       ${trialist ? `<div class="row2"><label>Trial starts<input name="trialStart" type="date" required value="${esc(p.trialStart)}"></label>
         <label>Trial ends<input name="trialEnd" type="date" value="${esc(p.trialEnd || '')}"></label></div>` : ''}
       ${!isNew && ['active', 'left'].includes(p.status) ? `<label>Status<select name="status"><option value="active" ${p.status === 'active' ? 'selected' : ''}>Player (active)</option><option value="left" ${p.status === 'left' ? 'selected' : ''}>Left the academy</option></select></label>` : ''}
-      <label>Notes <span class="opt">(optional)</span><textarea name="notes" rows="2" maxlength="600" placeholder="e.g. Scouted at the Kumasi community tournament">${esc(p.notes)}</textarea></label>
+      <label>Notes <span class="opt">(optional)</span><textarea name="notes" rows="2" maxlength="600">${esc(p.notes)}</textarea></label>
       <div class="actions"><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Save</button></div>
     </form>`);
 }
@@ -300,9 +302,9 @@ function reportModal(personId, r) {
         <label>Type<select name="stage"><option value="trial" ${r.stage === 'trial' ? 'selected' : ''}>Trial report</option><option value="progress" ${r.stage === 'progress' ? 'selected' : ''}>Progress report</option></select></label></div>
       ${CORNERS.map(([k, label, hint], i) => `<fieldset class="corner-f c${i + 1}"><legend>${esc(label)}</legend><p class="muted small">${esc(hint)}</p>
         <div class="scores" role="radiogroup" aria-label="${esc(label)} score">${[1, 2, 3, 4, 5].map((v) => `<label data-tip="${SCORE_LABELS[v]}"><input type="radio" name="s-${k}" value="${v}" ${score(r.scores?.[k]) === v ? 'checked' : ''}><span>${v}</span></label>`).join('')}</div>
-        <textarea name="c-${k}" rows="2" maxlength="800" placeholder="Comments (optional)">${esc(r.comments?.[k] || '')}</textarea></fieldset>`).join('')}
+        <textarea name="c-${k}" rows="2" maxlength="800">${esc(r.comments?.[k] || '')}</textarea></fieldset>`).join('')}
       <p class="muted small">Scores: 1 Poor · 2 Below standard · 3 At standard · 4 Good · 5 Excellent</p>
-      <label>Summary<textarea name="summary" rows="4" required maxlength="2000" placeholder="Overall view of the player: strengths, what to work on, potential">${esc(r.summary)}</textarea></label>
+      <label>Summary<textarea name="summary" rows="4" required maxlength="2000">${esc(r.summary)}</textarea></label>
       <label>Recommendation <span class="opt">(optional)</span><select name="recommendation"><option value="">—</option>${Object.entries(RECS).map(([k, v]) => `<option value="${k}" ${r.recommendation === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>
       <div class="actions">${!isNew ? `<button type="button" class="btn danger" data-act="report-delete" data-id="${esc(r.id)}">Delete</button>` : ''}<span class="grow"></span>
         <button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Save report</button></div>
@@ -316,7 +318,7 @@ Object.assign(ACTIONS, {
   'pf-toggle': () => { ui.pfOpen = !ui.pfOpen; render(); },
   'pf-clear': (el) => { const q = ui.pf[el.dataset.view].q, s = ui.pf[el.dataset.view].sort; ui.pf[el.dataset.view] = { ...blankFilters(), q, sort: s }; render(); },
   'pf-remove': (el) => { ui.pf[el.dataset.view][el.dataset.k] = ''; render(); },
-  'people-filter': (el) => { ui.peopleFilter = el.dataset.f; render(); },
+  'people-filter': (el) => { ui.peopleFilter = el.dataset.f; ui.album = null; render(); },
   'scout-filter': (el) => { ui.scoutFilter = el.dataset.f; render(); },
   'open-person': (el) => { ui.personId = el.dataset.id; render(); toTop(); },
   'close-person': () => { ui.personId = null; render(); },
@@ -421,7 +423,7 @@ function resultTag(res, short = false) {
 function skillField(prefix, k, label, res) {
   return `<div class="sk"><div class="sk-l">${esc(label)}</div>
     <div class="sk-b"><label><input type="radio" name="r-${prefix}-${k}" value="pass" ${res?.r === 'pass' ? 'checked' : ''}><span>Pass</span></label><label><input type="radio" name="r-${prefix}-${k}" value="fail" ${res?.r === 'fail' ? 'checked' : ''}><span>Fail</span></label></div>
-    <input class="sk-n" name="n-${prefix}-${k}" type="number" inputmode="numeric" min="0" max="10000" step="1" placeholder="Reached" aria-label="${esc(label)}: number reached" value="${res?.n ?? ''}"></div>`;
+    <input class="sk-n" name="n-${prefix}-${k}" type="number" inputmode="numeric" min="0" max="10000" step="1" aria-label="${esc(label)}: number reached" value="${res?.n ?? ''}"></div>`;
 }
 function readSkills(fd, prefix) {
   const results = {};
@@ -483,7 +485,7 @@ function testModal(personId, t) {
     <form data-form="test" data-pid="${esc(personId)}" data-id="${isNew ? '' : esc(t.id)}">
       <label>Date<input name="date" type="date" required value="${esc(t?.date || todayISO())}"></label>
       <div class="skgrid">${SKILLS.map(([k, l]) => skillField('one', k, l, t?.results[k])).join('')}</div>
-      <label>Note <span class="opt">(optional)</span><textarea name="note" rows="2" maxlength="500" placeholder="e.g. Lost balance on the head, try again next month">${esc(t?.note || '')}</textarea></label>
+      <label>Note <span class="opt">(optional)</span><textarea name="note" rows="2" maxlength="500">${esc(t?.note || '')}</textarea></label>
       <div class="actions">${!isNew ? `<button type="button" class="btn danger" data-act="test-delete" data-id="${esc(t.id)}">Delete</button>` : ''}<span class="grow"></span>
         <button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Save</button></div></form>`, 'wide');
 }
@@ -554,8 +556,35 @@ Object.assign(FORMS, {
 });
 
 /* ---------------- export a profile as a PDF ---------------- */
-let pdfLib = null;
+let pdfLib = null, pdfLogoSrc = '', pdfLogoRound = '';
+// The club logo as a smooth round picture for PDFs (a square picture on a circle showed rough corners)
+function roundLogo(src) {
+  return new Promise((res) => {
+    if (!src) return res('');
+    const img = new Image();
+    img.onload = () => {
+      const S = 600, c = document.createElement('canvas'); c.width = c.height = S;
+      const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+      x.beginPath(); x.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2); x.closePath(); x.fillStyle = '#fff'; x.fill(); x.save(); x.clip();
+      const k = 0.86 * S, r = img.width / img.height, w = r >= 1 ? k : k * r, h = r >= 1 ? k / r : k;
+      x.drawImage(img, (S - w) / 2, (S - h) / 2, w, h); x.restore();
+      res(c.toDataURL('image/png'));
+    };
+    img.onerror = () => res('');
+    img.src = src;
+  });
+}
+async function pdfLogo() {
+  const src = R.get('settings')?.logo || CLUB.logo || '';
+  if (src !== pdfLogoSrc) { pdfLogoSrc = src; pdfLogoRound = await roundLogo(src); }
+  return pdfLogoRound;
+}
+function drawPdfLogo(doc, x, y, d) {
+  if (pdfLogoRound) { try { doc.addImage(pdfLogoRound, 'PNG', x, y, d, d, 'club-logo', 'SLOW'); return; } catch (e) { /* fall through */ } }
+  doc.setFillColor(255, 255, 255); doc.circle(x + d / 2, y + d / 2, d / 2, 'F');
+}
 function loadPdfLib() {
+  pdfLogo().catch(() => {});
   return pdfLib ||= new Promise((res, rej) => {
     if (window.jspdf) return res(window.jspdf);
     const s = document.createElement('script');
@@ -582,7 +611,7 @@ function buildProfilePdf(p) {
 
   // header band
   doc.setFillColor(...BLUE); doc.rect(0, 0, W, 30, 'F');
-  if (imgType(logo)) { doc.setFillColor(255, 255, 255); doc.circle(M + 10, 15, 10, 'F'); try { doc.addImage(logo, imgType(logo), M + 1.5, 6.5, 17, 17); } catch (e) { /* skip logo */ } }
+  if (imgType(logo)) drawPdfLogo(doc, M, 5, 20);
   T(club, M + 25, 14, { bold: true, size: 16, color: [255, 255, 255] });
   T(isTrialist(p) ? 'Trialist profile' : 'Player profile', M + 25, 21, { size: 10, color: [220, 228, 255] });
   T('Exported ' + fmtDate(todayISO(), true), W - M, 21, { size: 9, color: [220, 228, 255], align: 'right' });
@@ -694,11 +723,11 @@ function buildProfilePdf(p) {
   }
   return doc;
 }
-async function shareOrSave(blob, name, type = 'application/pdf') {
+async function shareOrSave(blob, name, type = 'application/pdf', text = '') {
   const file = new File([blob], name, { type });
   const phone = matchMedia('(pointer: coarse)').matches;
   if (phone && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name.replace(/\.pdf$/, '') }); return true; }
+    try { await navigator.share(text ? { files: [file], text } : { files: [file], title: name.replace(/\.pdf$/, '') }); return true; }
     catch (e) { if (e.name === 'AbortError') return true; if (e.name !== 'NotAllowedError') console.warn(e); return false; }
   }
   const url = URL.createObjectURL(blob), a = document.createElement('a');
@@ -711,7 +740,7 @@ Object.assign(ACTIONS, {
   'person-pdf': async (el) => {
     const p = person(el.dataset.id); if (!p) return;
     let blob;
-    try { await loadPdfLib(); blob = buildProfilePdf(p).output('blob'); }
+    try { await loadPdfLib(); await pdfLogo(); blob = buildProfilePdf(p).output('blob'); }
     catch (e) { console.error(e); return toast('Could not make the PDF. ' + (navigator.onLine ? '' : 'Open the app once with internet, then try again.')); }
     const name = `${(R.get('settings')?.name || CLUB.name)} - ${p.name} - profile.pdf`.replace(/[\\/:*?"<>|]/g, '');
     if (await shareOrSave(blob, name)) return;
@@ -719,11 +748,11 @@ Object.assign(ACTIONS, {
     ui.pdf = { blob, name };
     openModal(`<h2>PDF ready</h2><p class="muted small">${esc(name)}</p><div class="actions"><span class="grow"></span><button class="btn" data-act="modal-close">Close</button><button class="btn primary" data-act="pdf-share">${icon('download')} Share or save</button></div>`);
   },
-  'pdf-share': async () => { if (ui.pdf) { await shareOrSave(ui.pdf.blob, ui.pdf.name); closeModal(); } },
+  'pdf-share': async () => { if (ui.pdf) { await shareOrSave(ui.pdf.blob, ui.pdf.name, 'application/pdf', ui.pdf.text || ''); closeModal(); } },
 });
 
 /* ---------------- player gallery ---------------- */
-const galleryOf = (pid) => R.all('gphoto').filter((g) => g.personId === pid).sort((a, b) => (b.takenOn || '').localeCompare(a.takenOn || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
+const galleryOf = (pid) => R.all('gphoto').filter((g) => pid && g.personId === pid).sort((a, b) => (b.takenOn || '').localeCompare(a.takenOn || '') || (b.createdAt || '').localeCompare(a.createdAt || ''));
 const canChangePic = (g) => ['admin', 'td'].includes(role()) || (CLOUD ? g.byId === Auth.user?.id : canPeopleEdit());
 const GALLERY_SHOWN = 8;
 function gallerySection(p, edit) {
@@ -744,17 +773,18 @@ function galleryAllModal(pid) {
 }
 async function galleryViewer(id) {
   const g = R.get(id); if (!g) return;
-  const list = galleryOf(g.personId), i = list.findIndex((x) => x.id === id), p = person(g.personId);
+  const list = g.personId ? galleryOf(g.personId) : albumPhotos(albumKeyOf(g)), i = list.findIndex((x) => x.id === id), p = g.personId ? person(g.personId) : null;
   const prev = list[i - 1], next = list[i + 1], edit = canChangePic(g);
-  openModal(`<div class="gv-top"><b class="grow">${esc(p?.name || '')}</b><span class="muted small">${i + 1} of ${list.length}</span></div>
+  openModal(`<div class="gv-top"><b class="grow">${esc(p?.name || albumName(albumKeyOf(g)))}</b><span class="muted small">${i + 1} of ${list.length}</span></div>
     <div class="gv"><img id="gv-img" data-gid="${esc(g.id)}" src="${g.thumb || g.img || ''}" alt="${esc(g.caption || '')}">
       ${prev ? `<button class="gv-nav l" data-act="gallery-open" data-id="${esc(prev.id)}" aria-label="Previous picture">‹</button>` : ''}${next ? `<button class="gv-nav r" data-act="gallery-open" data-id="${esc(next.id)}" aria-label="Next picture">›</button>` : ''}
       <div class="gv-note muted small" id="gv-note">Loading full picture…</div></div>
-    ${edit ? `<form data-form="gallery-caption" data-id="${esc(g.id)}" class="gv-form"><label class="grow">Caption <span class="opt">(optional)</span><input name="caption" maxlength="300" value="${esc(g.caption || '')}" placeholder="e.g. U15 cup final v Kotoko Babies"></label><label>Date<input type="date" name="takenOn" value="${esc(g.takenOn || '')}"></label><button class="btn">Save</button></form>`
+    ${edit ? `<form data-form="gallery-caption" data-id="${esc(g.id)}" class="gv-form"><label class="grow">Caption <span class="opt">(optional)</span><input name="caption" maxlength="300" value="${esc(g.caption || '')}"></label><label>Date<input type="date" name="takenOn" value="${esc(g.takenOn || '')}"></label><button class="btn">Save</button></form>`
       : `${g.caption ? `<p>${esc(g.caption)}</p>` : ''}`}
     <p class="muted small">${g.takenOn ? fmtDate(g.takenOn, true) + ' · ' : ''}${g.byName ? 'added by ' + esc(g.byName) : ''}</p>
     <div class="actions">${edit ? `<button class="btn danger" data-act="gallery-delete" data-id="${esc(g.id)}">Delete</button>` : ''}<span class="grow"></span>
-      ${canPeopleEdit() ? `<button class="btn" data-act="gallery-profile" data-id="${esc(g.id)}">Use as profile photo</button>` : ''}
+      ${canPeopleEdit() && g.personId ? `<button class="btn" data-act="gallery-profile" data-id="${esc(g.id)}">Use as profile photo</button>` : ''}
+      ${!g.personId && canEditAlbum(albumKeyOf(g)) && R.get(albumKeyOf(g)) ? `<button class="btn" data-act="album-cover" data-id="${esc(g.id)}">Use as album cover</button>` : ''}
       <button class="btn" data-act="gallery-save" data-id="${esc(g.id)}">${icon('download')} Save</button><button class="btn" data-act="modal-close">Close</button></div>`, 'wide');
   const url = await Gallery.fullUrl(g);
   const img = document.getElementById('gv-img'), note = document.getElementById('gv-note');
@@ -807,7 +837,7 @@ Object.assign(ACTIONS, {
     const url = await Gallery.fullUrl(g);
     const blob = await (await fetch(url || g.thumb)).blob();
     const p = person(g.personId);
-    await shareOrSave(blob, `${(p?.name || 'player').replace(/[\\/:*?"<>|]/g, '')} ${g.takenOn || ''}.jpg`.replace(' .jpg', '.jpg'), 'image/jpeg');
+    await shareOrSave(blob, `${(p?.name || albumName(albumKeyOf(g)) || 'club').replace(/[\\/:*?"<>|]/g, '')} ${g.takenOn || ''}.jpg`.replace(' .jpg', '.jpg'), 'image/jpeg');
   },
 });
 Object.assign(FORMS, {
@@ -816,5 +846,65 @@ Object.assign(FORMS, {
     const d = fd.get('takenOn');
     await R.save('gphoto', Object.assign(g, { caption: (fd.get('caption') || '').trim(), takenOn: isDate(d) ? d : g.takenOn }));
     toast('Saved'); galleryViewer(g.id); render();
+  },
+});
+
+
+/* ---------------- share on WhatsApp: a PDF with a short message and the link ---------------- */
+const safeName = (s) => s.replace(/[\\/:*?"<>|]/g, '').replace(/[–—]/g, '-').trim();
+async function sharePdf({ text, name, make }) {
+  let blob;
+  try { await loadPdfLib(); await pdfLogo(); blob = make().output('blob'); }
+  catch (e) { console.error(e); window.open(waLink(text), '_blank', 'noopener'); return; }
+  name = safeName(name);
+  const file = new File([blob], name, { type: 'application/pdf' });
+  const phone = matchMedia('(pointer: coarse)').matches;
+  if (phone && navigator.canShare?.({ files: [file], text })) {
+    try { await navigator.share({ files: [file], text }); return; }
+    catch (e) { if (e.name === 'AbortError') return; if (e.name !== 'NotAllowedError') console.warn(e); }
+    // the phone wants a fresh tap before opening the share menu
+    ui.pdf = { blob, name, text };
+    openModal(`<h2>Ready to share</h2><p class="muted small">${esc(name)}</p><div class="actions"><span class="grow"></span><button class="btn" data-act="modal-close">Close</button><button class="btn primary wa" data-act="pdf-share">${icon('whatsapp')} Share</button></div>`);
+    return;
+  }
+  // laptop: WhatsApp links can't carry a file, so download the PDF and open WhatsApp with the message
+  const url = URL.createObjectURL(blob); setTimeout(() => URL.revokeObjectURL(url), 120000);
+  openModal(`<h2>Share on WhatsApp</h2>
+    <ol class="share-steps"><li><a class="btn" href="${url}" download="${esc(name)}">${icon('download')} Download the PDF</a></li>
+      <li><a class="btn primary wa" href="${waLink(text)}" target="_blank" rel="noopener">${icon('whatsapp')} Open WhatsApp with the message</a></li>
+      <li class="muted small">In WhatsApp, attach the PDF you downloaded (paperclip → Document).</li></ol>
+    <div class="actions"><span class="grow"></span><button class="btn" data-act="modal-close">Close</button></div>`);
+}
+const newDoc = () => new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' });
+// what to put in the PDF for an alert: the player, the report or the budget month it is about
+function alertShare(a) {
+  const text = alertText(a), date = todayISO();
+  if (a.go?.person && person(a.go.person)) { const p = person(a.go.person); return { text, name: `${club().name} - ${p.name}.pdf`, make: () => buildProfilePdf(p) }; }
+  if (a.go?.creport && R.get(a.go.creport)) { const r = R.get(a.go.creport); return { text, name: `${club().name} - ${REPORT_TYPES[r.type].split(' / ')[0]} - ${crTitle(r)}.pdf`, make: () => { const d = newDoc(); buildCreportPdf(d, r); return d; } }; }
+  if (a.go?.month) return { text, name: `${club().name} - budget ${monthLabel(a.go.month)}.pdf`, make: () => { const d = newDoc(); buildMonthPdf(d, a.go.month); return d; } };
+  return { text, name: `${club().name} - ${a.title} ${date}.pdf`, make: () => { const d = newDoc(); buildAlertsPdf(d, [a]); return d; } };
+}
+function buildAlertsPdf(doc, list) {
+  const k = pdfKit(doc);
+  k.header('Updates', `Updates ${fmtDate(todayISO(), true)}`);
+  for (const a of list) {
+    k.room(16); k.T(a.title, k.M, k.y, { bold: true, size: 10.5 }); k.y += 5;
+    if (a.body) k.para(a.body, 9.5, k.MUTED);
+    const path = inAppPath(a.go); if (path) k.para('In the app: ' + path, 9, k.BLUE);
+    doc.setDrawColor(...k.LINE); doc.setLineWidth(0.2); doc.line(k.M, k.y - 1.5, k.M + k.CW, k.y - 1.5); k.y += 3;
+  }
+  k.footer(`${club().name} · Updates · ${fmtDate(todayISO(), true)}`);
+}
+Object.assign(ACTIONS, {
+  'wa-alert': (el) => { const a = buildAlerts().find((x) => x.id === el.dataset.id); if (a) sharePdf(alertShare(a)); },
+  'wa-summary': (el) => {
+    const all = buildAlerts(), list = (el.dataset.unread ? all.filter((a) => a.level !== 'info' || !seen.has(a.id)) : all).slice(0, 15);
+    const use = list.length ? list : all.slice(0, 15);
+    sharePdf({ text: summaryText(use), name: `${club().name} - updates ${todayISO()}.pdf`, make: () => { const d = newDoc(); buildAlertsPdf(d, use); return d; } });
+  },
+  'person-share': (el) => {
+    const p = person(el.dataset.id); if (!p) return;
+    const text = `*${club().name}*\n${p.name}${p.position ? ' · ' + p.position : ''}${isTrialist(p) ? ' · on trial' : ''}\n\nIn the app: ${isTrialist(p) ? 'Scouting' : 'Players'} → ${p.name}${appUrl() ? `\nLink: ${appUrl()}#person-${p.id}` : ''}`;
+    sharePdf({ text, name: `${club().name} - ${p.name}.pdf`, make: () => buildProfilePdf(p) });
   },
 });

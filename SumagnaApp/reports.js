@@ -51,16 +51,19 @@ function crTitle(r) {
   if (r.type === 'programme') return `${r.theme || r.periodLabel || 'Training programme'}${r.team ? ' · ' + r.team : ''}`;
   return `${r.periodLabel || `End of ${(r.periodType || 'period').toLowerCase()}`}${r.team ? ' · ' + r.team : ''}`;
 }
-const pname = (id) => person(id)?.name || 'Removed player';
+// Guest players (not in the academy) are saved inside a match report as "guest:<name>"
+const isGuest = (id) => typeof id === 'string' && id.startsWith('guest:');
+const pname = (id) => (isGuest(id) ? `${id.slice(6)} (guest)` : person(id)?.name || 'Removed player');
 const canEditCr = (r) => isLead() || (isMine(r) && ['draft', 'changes'].includes(r.status));
 const teams = () => [...new Set(R.all('creport').map((r) => r.team).filter(Boolean))].sort();
-const squad = () => people().filter((p) => p.status === 'active' || isTrialist(p)).sort((a, b) => a.name.localeCompare(b.name));
+const squad = () => [...people().filter((p) => p.status === 'active' || isTrialist(p)).sort((a, b) => a.name.localeCompare(b.name)), ...(ui.guests || [])];
 // match and training reports inside a period, for the end-of-period summary
 function periodSummary(from, to, team, authorId) {
   const inRange = R.all('creport').filter((r) => r.status !== 'draft' && r.date >= from && (!to || r.date <= to) && (!team || (r.team || '').toLowerCase() === team.toLowerCase()) && (!authorId || !CLOUD || r.authorId === authorId));
   const m = inRange.filter((r) => r.type === 'match' && hasScore(r)), t = inRange.filter((r) => r.type === 'training');
   const att = t.filter((r) => r.present.length);
-  return { played: m.length, won: m.filter((r) => r.goalsFor > r.goalsAgainst).length, drawn: m.filter((r) => r.goalsFor === r.goalsAgainst).length, lost: m.filter((r) => r.goalsFor < r.goalsAgainst).length,
+  const g = scorerTable(m);
+  return { top: g.slice(0, 10).map((x) => ({ pid: x.pid, g: x.goals, a: x.assists })), played: m.length, won: m.filter((r) => r.goalsFor > r.goalsAgainst).length, drawn: m.filter((r) => r.goalsFor === r.goalsAgainst).length, lost: m.filter((r) => r.goalsFor < r.goalsAgainst).length,
     gf: m.reduce((a, r) => a + r.goalsFor, 0), ga: m.reduce((a, r) => a + r.goalsAgainst, 0), sessions: t.length, avgPresent: att.length ? Math.round(att.reduce((a, r) => a + r.present.length, 0) / att.length) : 0 };
 }
 const summaryCards = (s) => `<div class="cards">${card('Matches', String(s.played), '', s.played ? `${s.won} won · ${s.drawn} drawn · ${s.lost} lost` : 'from match reports')}${card('Goals', s.played ? `${s.gf}–${s.ga}` : '—', '', s.played ? 'scored – conceded' : '')}${card('Training sessions', String(s.sessions), '', s.avgPresent ? `about ${s.avgPresent} players each` : 'from training reports')}</div>`;
@@ -70,6 +73,7 @@ const statusPill = (r) => { const [l, c] = CR_STATUS[r.status] || CR_STATUS.draf
 function viewCreports() {
   ui.cr ||= { type: 'all', status: 'all', q: '' };
   if (ui.cr.tpl) return viewTemplateEditor(ui.cr.tpl);
+  if (ui.cr.stats) return viewScorers();
   if (ui.cr.edit) return viewCreportForm(ui.cr.edit);
   if (ui.cr.open) { const r = R.get(ui.cr.open); if (r) return viewCreport(r); ui.cr.open = null; }
   const all = creports(), s = ui.cr;
@@ -82,6 +86,7 @@ function viewCreports() {
   const typeChips = [['all', 'All'], ['match', 'Match'], ['training', 'Training'], ['programme', 'Programme'], ['period', 'End of period']];
   const statuses = [['all', 'Any status'], ['submitted', 'Waiting to be read'], ['reviewed', 'Read'], ['changes', 'Sent back'], ['draft', isLead() ? 'My drafts' : 'Drafts']];
   return `<div class="page-h"><h2>Coach reports</h2><span class="grow"></span>
+      <button class="btn" data-act="st-open">${icon('ball')} Top scorers</button>
       ${isLead() ? `<button class="btn" data-act="tpl-open" data-t="match">${icon('edit')} Templates</button>` : ''}
       ${canPeopleEdit() ? '<button class="btn primary" data-act="cr-new">+ New report</button>' : ''}</div>
     ${isLead() && waiting ? `<div class="banner warn"><b>${waiting} report${waiting === 1 ? '' : 's'} waiting to be read.</b>&nbsp;<button class="link" data-act="cr-filter" data-k="status" data-v="submitted">Show reports waiting</button></div>` : ''}
@@ -123,20 +128,24 @@ function playerPicker(name, label, chosen, hint) {
 function viewCreportForm({ id, type, from }) {
   const r = id ? R.get(id) : null, base = !r && from ? R.get(from) : null;
   type = r?.type || type;
+  ui.guests = type === 'match' ? (r?.guests || []).map(guestObj) : [];
   const tpl = templateFor(type), ans = new Map((r?.answers || base?.answers || []).map((a) => [a.id, a]));
   const qs = [...tpl.questions, ...(r?.answers || []).filter((a) => !tpl.questions.some((q) => q.id === a.id) && a.a !== '').map((a) => ({ id: a.id, label: a.q, kind: a.kind, hint: '' }))];
   const v = (k, d = '') => esc(r?.[k] ?? (base && k === 'team' ? base.team : undefined) ?? d);
-  const teamField = `<label>Team / age group<input name="team" maxlength="60" list="cr-teams" value="${v('team')}" placeholder="e.g. U15"></label><datalist id="cr-teams">${teams().map((t) => `<option value="${esc(t)}">`).join('')}</datalist>`;
+  const teamField = `<label>Team / age group<input name="team" maxlength="60" list="cr-teams" value="${v('team')}"></label><datalist id="cr-teams">${teams().map((t) => `<option value="${esc(t)}">`).join('')}</datalist>`;
   let core = '';
   if (type === 'match') {
     core = `<div class="row2"><label>Date<input type="date" name="date" required value="${v('date', todayISO())}"></label>${teamField}</div>
-      <div class="row2"><label>Opponent<input name="opponent" maxlength="80" required value="${v('opponent')}" placeholder="e.g. Kotoko Babies"></label>
+      <div class="row2"><label>Opponent<input name="opponent" maxlength="80" required value="${v('opponent')}"></label>
         <label>Competition<select name="competition">${COMPETITIONS.map((c) => `<option ${r?.competition === c ? 'selected' : ''}>${c}</option>`).join('')}</select></label></div>
       <div class="lbl">Venue</div><div class="seg three">${VENUES.map((x, i) => `<label><input type="radio" name="venue" value="${x}" ${(r?.venue || 'Home') === x ? 'checked' : ''}><span>${x}</span></label>`).join('')}</div>
       <div class="row2"><label>Our goals<input type="number" inputmode="numeric" min="0" max="99" name="goalsFor" value="${v('goalsFor')}"></label><label>Their goals<input type="number" inputmode="numeric" min="0" max="99" name="goalsAgainst" value="${v('goalsAgainst')}"></label></div>
       ${formationFields(r)}
+      ${guestField()}
       ${playerPicker('bench', 'Substitutes on the bench', r?.bench || (r && !r.xi?.length ? r.lineup : []) || [], 'Tick the players on the bench.')}
-      <div class="row2"><label>Goal scorers <span class="opt">(optional)</span><input name="scorers" maxlength="400" value="${v('scorers')}" placeholder="e.g. Ekil 2, Latif"></label><label>Assists <span class="opt">(optional)</span><input name="assists" maxlength="400" value="${v('assists')}"></label></div>
+      ${tallyField('goalsBy', 'Goal scorers', r?.goalsBy || [], true)}
+      ${tallyField('assistsBy', 'Assists', r?.assistsBy || [], false)}
+      ${r?.scorers && !r?.goalsBy?.length ? `<p class="muted small">Written before: scorers “${esc(r.scorers)}”${r.assists ? `, assists “${esc(r.assists)}”` : ''}. Add them above so they count in Top scorers.</p>` : ''}
       <div class="row2"><label>Player of the match<select name="motm"><option value="">Not chosen</option>${squad().map((p) => `<option value="${esc(p.id)}" ${r?.motm === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
         <label>Cards and injuries <span class="opt">(optional)</span><input name="cards" maxlength="400" value="${v('cards')}"></label></div>`;
   } else if (type === 'training') {
@@ -148,7 +157,7 @@ function viewCreportForm({ id, type, from }) {
   } else {
     const s = r?.summary || periodSummary(r?.date || addDays(todayISO(), -90), r?.dateTo || todayISO(), r?.team || '', Auth.user?.id);
     core = `<div class="lbl">Period</div><div class="seg three">${PERIODS.map((x) => `<label><input type="radio" name="periodType" value="${x}" ${(r?.periodType || 'Term') === x ? 'checked' : ''}><span>End of ${x.toLowerCase()}</span></label>`).join('')}</div>
-      <div class="row2"><label>Name of the period<input name="periodLabel" maxlength="80" value="${v('periodLabel')}" placeholder="e.g. Term 1 2026 or Season 2026/27"></label>${teamField}</div>
+      <div class="row2"><label>Name of the period<input name="periodLabel" maxlength="80" value="${v('periodLabel')}"></label>${teamField}</div>
       <div class="row2"><label>From<input type="date" name="date" required value="${v('date', addDays(todayISO(), -90))}" data-change="cr-sum"></label><label>To<input type="date" name="dateTo" required value="${v('dateTo', todayISO())}" data-change="cr-sum"></label></div>
       <div class="lbl">Results in this period <span class="opt">added up from the match and training reports sent in these dates${r?.team ? ' for this team' : ''}</span></div><div id="cr-sum">${summaryCards(s)}</div>`;
   }
@@ -175,9 +184,10 @@ function viewCreport(r) {
     if (r.formation) rows.push(['Format', `${r.format} · ${r.formation.replace('GK ', '')}${r.formation.startsWith('GK') ? '' : ' (no keeper)'}`]);
     if (r.xi?.some((s) => s.pid)) rows.push([`Starting team (${r.xi.filter((s) => s.pid).length})`, r.xi.filter((s) => s.pid).map((s) => `${pname(s.pid)} (${s.pos})`).join(', ')]);
     if (r.bench?.length) rows.push([`Bench (${r.bench.length})`, r.bench.map(pname).join(', ')]);
+    if (r.guests?.length) rows.push([`Guest players (${r.guests.length})`, r.guests.join(', ')]);
     if (!r.xi?.some((s) => s.pid) && r.lineup.length) rows.push([`Players who played (${r.lineup.length})`, r.lineup.map(pname).join(', ')]);
-    if (r.scorers) rows.push(['Goal scorers', r.scorers]);
-    if (r.assists) rows.push(['Assists', r.assists]);
+    if (r.goalsBy?.length) rows.push(['Goal scorers', tallyText(r.goalsBy)]); else if (r.scorers) rows.push(['Goal scorers', r.scorers]);
+    if (r.assistsBy?.length) rows.push(['Assists', tallyText(r.assistsBy)]); else if (r.assists) rows.push(['Assists', r.assists]);
     if (r.motm) rows.push(['Player of the match', pname(r.motm)]);
     if (r.cards) rows.push(['Cards and injuries', r.cards]);
   } else if (r.type === 'training') {
@@ -199,18 +209,19 @@ function viewCreport(r) {
       ${head}
       <dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       ${r.type === 'period' && r.summary ? summaryCards(r.summary) : ''}
+      ${r.type === 'period' && r.top?.length ? `<h3 class="cr-sec">Top scorers</h3>${topList(r.top)}` : ''}
       ${r.type === 'match' && r.formation && r.xi?.some((s) => s.pid) ? `<div class="pitch-read">${pitchHTML(r.formation, r.xi, false)}</div>` : ''}
       ${r.type === 'programme' ? programmeRead(r) : ''}
       ${r.type === 'programme' && r.sessions.length ? `<div class="table-wrap"><table class="ses-table"><thead><tr><th>Day / week</th><th>Focus</th><th class="r">Min</th><th>What</th></tr></thead><tbody>${r.sessions.map((x) => `<tr><td class="nowrap">${esc(x.day)}</td><td>${esc(x.focus)}</td><td class="r">${x.minutes === '' ? '' : x.minutes}</td><td class="pre">${esc(x.plan)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       <div class="actions no-print">${canEditCr(r) ? `<button class="btn" data-act="cr-edit" data-id="${esc(r.id)}">${icon('edit')} ${r.status === 'draft' ? 'Continue writing' : 'Edit'}</button>` : ''}
         ${mine && ['draft', 'changes'].includes(r.status) ? `<button class="btn primary" data-act="cr-send" data-id="${esc(r.id)}">Send report</button>` : ''}
-        <button class="btn" data-act="cr-pdf" data-id="${esc(r.id)}">${icon('download')} Export PDF</button>
+        <button class="btn" data-act="cr-pdf" data-id="${esc(r.id)}">${icon('download')} Export PDF</button><button class="btn wa" data-act="cr-share" data-id="${esc(r.id)}">${icon('whatsapp')} Share</button>
         <span class="grow"></span>${(lead || (mine && ['draft', 'changes'].includes(r.status))) ? `<button class="btn danger" data-act="cr-delete" data-id="${esc(r.id)}">Delete</button>` : ''}</div></section>
     ${answers.length ? `<section class="panel">${answers.map((a) => `<div class="cr-a"><h4>${esc(a.q)}</h4>${a.kind === 'rating' ? `<div>${scoreDots(+a.a)} <b>${a.a}/5</b></div>` : `<p>${esc(a.a)}</p>`}</div>`).join('')}</section>` : '<section class="panel"><p class="muted">No answers written yet.</p></section>'}
     ${r.review ? `<section class="panel review-box ${r.review.status}"><h3>${r.review.status === 'changes' ? 'Sent back for changes' : 'Read'}</h3><p class="muted small">${esc(r.review.byName || '')}${r.review.at ? ' · ' + fmtDate(r.review.at.slice(0, 10), true) : ''}</p>${r.review.comment ? `<p>${esc(r.review.comment)}</p>` : ''}</section>` : ''}
     ${lead && r.status !== 'draft' ? `<section class="panel no-print"><h3>${r.status === 'submitted' ? 'Your response' : 'Change your response'}</h3>
       <form data-form="cr-review" data-id="${esc(r.id)}"><input type="hidden" name="decision" value="reviewed">
-        <label>Comment for ${esc(r.authorName || 'the coach')} <span class="opt">(optional)</span><textarea name="comment" rows="2" maxlength="2000" placeholder="e.g. Great detail, thank you. Please add the attendance next time.">${esc(r.review?.comment || '')}</textarea></label>
+        <label>Comment for ${esc(r.authorName || 'the coach')} <span class="opt">(optional)</span><textarea name="comment" rows="2" maxlength="2000">${esc(r.review?.comment || '')}</textarea></label>
         <div class="actions"><button type="button" class="btn" data-act="cr-decide" data-v="changes">Send back for changes</button><button type="button" class="btn primary" data-act="cr-decide" data-v="reviewed">${icon('check')} Mark as read</button></div></form></section>` : ''}`;
 }
 
@@ -250,9 +261,10 @@ function buildCreportPdf(doc, r) {
     if (r.formation) rows.push(['Format', `${r.format} - ${r.formation.replace('GK ', '')}${r.formation.startsWith('GK') ? '' : ' (no keeper)'}`]);
     if (r.xi?.some((s) => s.pid)) rows.push([`Starting team (${r.xi.filter((s) => s.pid).length})`, r.xi.filter((s) => s.pid).map((s) => `${pname(s.pid)} (${s.pos})`).join(', ')]);
     if (r.bench?.length) rows.push([`Bench (${r.bench.length})`, r.bench.map(pname).join(', ')]);
+    if (r.guests?.length) rows.push([`Guest players (${r.guests.length})`, r.guests.join(', ')]);
     if (!r.xi?.some((s) => s.pid) && r.lineup.length) rows.push([`Players who played (${r.lineup.length})`, r.lineup.map(pname).join(', ')]);
-    if (r.scorers) rows.push(['Goal scorers', r.scorers]);
-    if (r.assists) rows.push(['Assists', r.assists]);
+    if (r.goalsBy?.length) rows.push(['Goal scorers', tallyText(r.goalsBy)]); else if (r.scorers) rows.push(['Goal scorers', r.scorers]);
+    if (r.assistsBy?.length) rows.push(['Assists', tallyText(r.assistsBy)]); else if (r.assists) rows.push(['Assists', r.assists]);
     if (r.motm) rows.push(['Player of the match', pname(r.motm)]);
     if (r.cards) rows.push(['Cards and injuries', r.cards]);
   } else if (r.type === 'programme') {
@@ -301,6 +313,10 @@ function buildCreportPdf(doc, r) {
       doc.setDrawColor(...k.LINE); doc.setLineWidth(0.2); doc.line(k.M, k.y - 2, k.M + k.CW, k.y - 2); k.y += 2.5;
     });
   }
+  if (r.type === 'period' && r.top?.length) {
+    k.heading('Top scorers');
+    k.table([['#', 10], ['Player', 110], ['Goals', 31, 'r'], ['Assists', 31, 'r']], r.top.map((x, i) => [String(i + 1), pname(x.pid), { t: String(x.g), bold: true }, String(x.a)]));
+  }
   if (r.type === 'period' && r.summary) {
     const s = r.summary; k.y += 2;
     k.cards([['Matches', String(s.played), s.played ? `${s.won} won, ${s.drawn} drawn, ${s.lost} lost` : ''], ['Goals', s.played ? `${s.gf} - ${s.ga}` : '-', 'scored - conceded'], ['Training sessions', String(s.sessions), s.avgPresent ? `about ${s.avgPresent} players each` : '']]);
@@ -326,13 +342,13 @@ function crCollect(f) {
   const answers = [...tpl.questions, ...extra.map((a) => ({ id: a.id, label: a.q, kind: a.kind }))].map((q) => ({ id: q.id, q: q.label, kind: q.kind, a: (fd.get('a-' + q.id) || '').toString().trim() }));
   const g = (k) => (fd.get(k) ?? '').toString().trim();
   const d = { type, date: g('date'), team: g('team'), answers };
-  if (type === 'match') Object.assign(d, { opponent: g('opponent'), competition: g('competition'), venue: g('venue'), goalsFor: g('goalsFor') === '' ? '' : +g('goalsFor'), goalsAgainst: g('goalsAgainst') === '' ? '' : +g('goalsAgainst'), scorers: g('scorers'), assists: g('assists'), motm: g('motm'), cards: g('cards') });
+  if (type === 'match') Object.assign(d, { opponent: g('opponent'), competition: g('competition'), venue: g('venue'), goalsFor: g('goalsFor') === '' ? '' : +g('goalsFor'), goalsAgainst: g('goalsAgainst') === '' ? '' : +g('goalsAgainst'), scorers: old?.scorers || '', assists: old?.assists || '', goalsBy: readTally(f, 'goalsBy'), assistsBy: readTally(f, 'assistsBy'), motm: g('motm'), cards: g('cards') });
   if (type === 'training') Object.assign(d, { focus: g('focus'), minutes: g('minutes') === '' ? '' : +g('minutes'), present: fd.getAll('present') });
   if (type === 'period') Object.assign(d, { periodType: g('periodType'), periodLabel: g('periodLabel'), dateTo: g('dateTo') });
   if (type === 'programme') Object.assign(d, readProgramme(f, g), { dateTo: g('dateTo'), sessions: old?.sessions || [] });
   if (type === 'match') {
     const xi = currentXi(f), bench = fd.getAll('bench').filter((id) => !xi.some((s) => s.pid === id));
-    Object.assign(d, { format: g('format'), formation: g('formation'), xi, bench, lineup: [...new Set([...xi.map((s) => s.pid).filter(Boolean), ...bench])] });
+    Object.assign(d, { guests: (ui.guests || []).map((x) => x.id.slice(6)), format: g('format'), formation: g('formation'), xi, bench, lineup: [...new Set([...xi.map((s) => s.pid).filter(Boolean), ...bench])] });
   }
   return { d, old };
 }
@@ -348,11 +364,11 @@ async function crSave(f, go) {
     if (d.type === 'programme' && !d.theme) return toast('Write the training theme for the week');
     if (d.type === 'programme' && isDate(d.dateTo) && d.dateTo < d.date) return toast('The programme ends before it starts');
   }
-  if (d.type === 'period') d.summary = periodSummary(d.date, d.dateTo, d.team, old?.authorId || Auth.user?.id);
+  if (d.type === 'period') { d.summary = periodSummary(d.date, d.dateTo, d.team, old?.authorId || Auth.user?.id); d.top = d.summary.top; }
   const rec = old ? Object.assign(old, d) : Object.assign(d, { id: 'cr-' + uid(), status: 'draft', createdAt: nowISO(), authorId: Auth.user?.id || '', authorName: me().name || '', authorRole: role() });
   if (go === 'submit') { rec.status = 'submitted'; rec.submittedAt = nowISO(); }
   await R.save('creport', rec);
-  ui.cr.edit = null; ui.cr.open = rec.id; render(); toTop();
+  ui.cr.edit = null; ui.guests = []; ui.cr.open = rec.id; render(); toTop();
   toast(go === 'submit' ? 'Report sent to the admin and club director' : go === 'keep' ? 'Changes saved' : 'Draft saved');
 }
 Object.assign(ACTIONS, {
@@ -364,7 +380,7 @@ Object.assign(ACTIONS, {
   },
   'cr-open': (el) => { ui.cr.open = el.dataset.id; render(); toTop(); },
   'cr-close': () => { ui.cr.open = null; render(); toTop(); },
-  'cr-back': () => { ui.cr.edit = null; render(); toTop(); },
+  'cr-back': () => { ui.cr.edit = null; ui.guests = []; render(); toTop(); },
   'cr-edit': (el) => { ui.cr.edit = { id: el.dataset.id }; render(); toTop(); },
   'cr-more': () => { ui.cr.more = true; render(); },
   'cr-filter': (el) => { ui.cr[el.dataset.k] = el.dataset.v; ui.cr.more = false; render(); },
@@ -372,7 +388,7 @@ Object.assign(ACTIONS, {
   'cr-send': async (el) => {
     const r = R.get(el.dataset.id); if (!r || !isMine(r)) return;
     if (r.type === 'match' && !r.opponent) { ui.cr.edit = { id: r.id }; render(); return toast('Write who you played against first'); }
-    if (r.type === 'period') r.summary = periodSummary(r.date, r.dateTo, r.team, r.authorId);
+    if (r.type === 'period') { r.summary = periodSummary(r.date, r.dateTo, r.team, r.authorId); r.top = r.summary.top; }
     await R.save('creport', Object.assign(r, { status: 'submitted', submittedAt: nowISO() })); render(); toast('Report sent to the admin and club director');
   },
   'cr-delete': async (el) => {
@@ -384,7 +400,7 @@ Object.assign(ACTIONS, {
   'cr-pdf': async (el) => {
     const r = R.get(el.dataset.id); if (!r) return;
     let blob;
-    try { await loadPdfLib(); const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }); buildCreportPdf(doc, r); blob = doc.output('blob'); }
+    try { await loadPdfLib(); await pdfLogo(); const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }); buildCreportPdf(doc, r); blob = doc.output('blob'); }
     catch (e) { console.error(e); return toast('Could not make the PDF. ' + (navigator.onLine ? '' : 'Open the app once with internet, then try again.')); }
     const name = `${club().name} - ${REPORT_TYPES[r.type].split(' / ')[0]} - ${crTitle(r)} - ${r.date}.pdf`.replace(/[\\/:*?"<>|]/g, '').replace(/–/g, '-');
     if (await shareOrSave(blob, name)) return;
@@ -456,7 +472,7 @@ function formationSlots(formation) {
   });
   return slots;
 }
-const firstName = (id) => { const p = person(id); return p ? (p.firstName || p.name.split(' ')[0]) : 'Removed'; };
+const firstName = (id) => { if (isGuest(id)) return id.slice(6).split(' ')[0]; const p = person(id); return p ? (p.firstName || p.name.split(' ')[0]) : 'Removed'; };
 function pitchHTML(formation, xi, edit) {
   const slots = formationSlots(formation);
   return `<div class="pitch" role="group" aria-label="Formation ${esc(formation.replace('GK ', ''))}"><div class="pitch-lines" aria-hidden="true"><i class="half"></i><i class="circle"></i><i class="pl-box top"></i><i class="pl-box bottom"></i></div>
@@ -512,10 +528,10 @@ Object.assign(ACTIONS, {
 /* ---------------- training programme: planned sessions ---------------- */
 function sessionRow(s, i) {
   return `<div class="ses-row" data-i="${i}">
-    <div class="ses-top"><label class="grow">Day / week<input class="s-day" maxlength="80" value="${esc(s.day || '')}" placeholder="e.g. Week 1 · Monday"></label>
+    <div class="ses-top"><label class="grow">Day / week<input class="s-day" maxlength="80" value="${esc(s.day || '')}"></label>
       <label>Focus<select class="s-focus">${FOCUSES.map((x) => `<option ${s.focus === x ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
       <label class="ses-min">Minutes<input class="s-min" type="number" inputmode="numeric" min="0" max="600" value="${esc(s.minutes ?? '')}"></label></div>
-    <label>What you will do<textarea class="s-plan" rows="2" maxlength="2000" placeholder="Drills, games, objectives">${esc(s.plan || '')}</textarea></label>
+    <label>What you will do<textarea class="s-plan" rows="2" maxlength="2000">${esc(s.plan || '')}</textarea></label>
     <div class="actions"><span class="grow"></span><button type="button" class="btn small" data-act="ses-copy">Copy</button><button type="button" class="btn small danger" data-act="ses-del">Remove</button></div></div>`;
 }
 const readSessions = (f) => [...f.querySelectorAll('.ses-row')].map((row) => ({ day: row.querySelector('.s-day').value.trim(), focus: row.querySelector('.s-focus').value, minutes: row.querySelector('.s-min').value === '' ? '' : +row.querySelector('.s-min').value, plan: row.querySelector('.s-plan').value.trim() })).filter((s) => s.day || s.plan);
@@ -542,23 +558,23 @@ const mondayOf = (iso) => { const d = new Date(iso + 'T12:00:00'); const wd = (d
 const minsTotal = (list) => list.reduce((a, x) => a + (+x.minutes || 0), 0);
 
 function routineRow(x) {
-  return `<div class="rt-row"><label class="grow">Activity<input class="rt-label" maxlength="120" value="${esc(x.label || '')}" placeholder="e.g. Ball mastery"></label>
+  return `<div class="rt-row"><label class="grow">Activity<input class="rt-label" maxlength="120" value="${esc(x.label || '')}"></label>
     <label class="ses-min">Minutes<input class="rt-min" type="number" inputmode="numeric" min="0" max="300" value="${esc(x.minutes ?? '')}"></label>
     <button type="button" class="btn small danger rt-x" data-act="row-del" aria-label="Remove">${icon('x')}</button>
     <label class="rt-note">Details <span class="opt">(optional)</span><input class="rt-note-in" maxlength="500" value="${esc(x.note || '')}"></label></div>`;
 }
 function partRow(x, i) {
-  return `<div class="part-row"><div class="ses-top"><span class="part-n">${i + 1}</span><label class="grow">Part<input class="pt-label" maxlength="120" value="${esc(x.label || '')}" placeholder="e.g. Warm-up game"></label>
+  return `<div class="part-row"><div class="ses-top"><span class="part-n">${i + 1}</span><label class="grow">Part<input class="pt-label" maxlength="120" value="${esc(x.label || '')}"></label>
       <label class="ses-min">Minutes<input class="pt-min" type="number" inputmode="numeric" min="0" max="300" value="${esc(x.minutes ?? '')}"></label></div>
-    <label>Set-up and what the players do<textarea class="pt-what" rows="3" maxlength="4000" placeholder="e.g. 3v3/4v4 to end zones. Teams score by dribbling into the end zone or receiving a pass inside it.">${esc(x.what || '')}</textarea></label>
-    <label>Coaching points and questions <span class="opt">(optional)</span><textarea class="pt-points" rows="2" maxlength="4000" placeholder="e.g. Can you play forward? Where is the space?">${esc(x.points || '')}</textarea></label>
-    <label>Progression <span class="opt">(optional)</span><input class="pt-prog" maxlength="2000" value="${esc(x.progression || '')}" placeholder="e.g. Players can only score after a forward pass or a successful 1v1"></label>
+    <label>Set-up and what the players do<textarea class="pt-what" rows="3" maxlength="4000">${esc(x.what || '')}</textarea></label>
+    <label>Coaching points and questions <span class="opt">(optional)</span><textarea class="pt-points" rows="2" maxlength="4000">${esc(x.points || '')}</textarea></label>
+    <label>Progression <span class="opt">(optional)</span><input class="pt-prog" maxlength="2000" value="${esc(x.progression || '')}"></label>
     <div class="actions"><span class="grow"></span><button type="button" class="btn small danger" data-act="row-del">Remove part</button></div></div>`;
 }
 function playerRow(x) {
   return `<div class="pl-row"><label class="grow">Player<select class="pl-pid">${squad().map((p) => `<option value="${esc(p.id)}" ${x.pid === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}${x.pid && !squad().some((p) => p.id === x.pid) ? `<option value="${esc(x.pid)}" selected>${esc(pname(x.pid))}</option>` : ''}</select></label>
-    <label class="grow">Strength<input class="pl-str" maxlength="300" value="${esc(x.strength || '')}" placeholder="e.g. Quick 1v1 with his left foot"></label>
-    <label class="grow">Weakness to work on<input class="pl-weak" maxlength="300" value="${esc(x.weakness || '')}" placeholder="e.g. Heading, scanning before receiving"></label>
+    <label class="grow">Strength<input class="pl-str" maxlength="300" value="${esc(x.strength || '')}"></label>
+    <label class="grow">Weakness to work on<input class="pl-weak" maxlength="300" value="${esc(x.weakness || '')}"></label>
     <button type="button" class="btn small danger rt-x" data-act="row-del" aria-label="Remove player">${icon('x')}</button></div>`;
 }
 function programmeFields(r, copied) {
@@ -568,9 +584,9 @@ function programmeFields(r, copied) {
   const players = r?.players?.length ? r.players : [];
   return `${copied ? `<div class="banner info" style="margin-bottom:.75rem"><div>Started from your programme for the week of ${fmtDate(r.date, true)}. Change what is different this week. <button type="button" class="link" data-act="cr-start" data-t="programme" data-blank="1">Start empty instead</button></div></div>` : ''}
     <div class="row2"><label>Week starts<input type="date" name="date" required value="${esc(start)}"></label><label>Week ends<input type="date" name="dateTo" value="${esc(end)}"></label></div>
-    <div class="row2"><label>Team / age group<input name="team" maxlength="60" list="cr-teams" value="${esc(r?.team || '')}" placeholder="e.g. U15"></label><label>Session time<input name="time" maxlength="60" value="${esc(r?.time || '4:00–5:30pm')}" placeholder="e.g. 4:00–5:30pm"></label></div>
+    <div class="row2"><label>Team / age group<input name="team" maxlength="60" list="cr-teams" value="${esc(r?.team || '')}"></label><label>Session time<input name="time" maxlength="60" value="${esc(r?.time || '4:00–5:30pm')}"></label></div>
     <datalist id="cr-teams">${teams().map((t) => `<option value="${esc(t)}">`).join('')}</datalist>
-    <label>Training theme<input name="theme" maxlength="200" value="${esc(r?.theme || '')}" placeholder="e.g. Creating goalscoring opportunities"></label>
+    <label>Training theme<input name="theme" maxlength="200" value="${esc(r?.theme || '')}"></label>
 
     <h3 class="cr-sec">Players <span class="opt">one strength and one weakness to work on for each player</span></h3>
     <div class="pl-list">${players.map(playerRow).join('')}</div>
@@ -585,8 +601,8 @@ function programmeFields(r, copied) {
     <div class="actions" style="margin-bottom:1rem"><button type="button" class="btn" data-act="pt-add">+ Add part</button></div>
 
     <h3 class="cr-sec">Daily coaching focus <span class="opt">same session every day, with more challenge as the week goes on</span></h3>
-    ${FOCUS_WEEK.map(([k, l, ph]) => `<label>${l}<input name="fw-${k}" maxlength="300" value="${esc(r?.focusWeek?.[k] || '')}" placeholder="${esc(ph)}"></label>`).join('')}
-    <label>Message to the players for the week<textarea name="message" rows="2" maxlength="500" placeholder="e.g. When we have the ball, can we create an advantage that gives us an opportunity to score?">${esc(r?.message || '')}</textarea></label>`;
+    ${FOCUS_WEEK.map(([k, l, ph]) => `<label>${l}<input name="fw-${k}" maxlength="300" value="${esc(r?.focusWeek?.[k] || '')}"></label>`).join('')}
+    <label>Message to the players for the week<textarea name="message" rows="2" maxlength="500">${esc(r?.message || '')}</textarea></label>`;
 }
 function readProgramme(f, g) {
   const q = (row, c) => row.querySelector(c)?.value?.trim() ?? '';
@@ -594,7 +610,7 @@ function readProgramme(f, g) {
     time: g('time'), theme: g('theme'), message: g('message'), periodLabel: '',
     focusWeek: Object.fromEntries(FOCUS_WEEK.map(([k]) => [k, g('fw-' + k)])),
     routine: [...f.querySelectorAll('.rt-row')].map((row) => ({ label: q(row, '.rt-label'), minutes: q(row, '.rt-min') === '' ? '' : +q(row, '.rt-min'), note: q(row, '.rt-note-in') })).filter((x) => x.label),
-    parts: [...f.querySelectorAll('.part-row')].map((row) => ({ label: q(row, '.pt-label'), minutes: q(row, '.pt-min') === '' ? '' : +q(row, '.pt-min'), what: q(row, '.pt-what'), points: q(row, '.pt-points'), progression: q(row, '.pt-prog') })).filter((x) => x.label || x.what),
+    parts: [...f.querySelectorAll('.part-row')].map((row) => ({ videos: (q(row, '.pt-vids') || '').split(',').filter(Boolean), label: q(row, '.pt-label'), minutes: q(row, '.pt-min') === '' ? '' : +q(row, '.pt-min'), what: q(row, '.pt-what'), points: q(row, '.pt-points'), progression: q(row, '.pt-prog') })).filter((x) => x.label || x.what),
     players: [...f.querySelectorAll('.pl-row')].map((row) => ({ pid: q(row, '.pl-pid'), strength: q(row, '.pl-str'), weakness: q(row, '.pl-weak') })).filter((x, i, a) => x.pid && a.findIndex((y) => y.pid === x.pid) === i),
   };
 }
@@ -634,6 +650,7 @@ function programmePdf(doc, k, r) {
       if (x.what) k.para(x.what, 9.5);
       if (x.points) { k.room(6); k.T('Coaching points', k.M, k.y, { size: 8.5, bold: true, color: k.MUTED }); k.y += 4.2; k.para(x.points, 9.5); }
       if (x.progression) k.para('Progression: ' + x.progression, 9.5);
+      for (const vid of x.videos || []) { const vv = R.get(vid); if (vv) k.para(`Video: ${vv.title || 'Video'} - ${vv.url}`, 8.5, k.BLUE); }
       k.y += 2;
     });
   }
@@ -665,3 +682,176 @@ function devFocusFor(pid) {
   for (const r of creports()) if (r.type === 'programme') { const x = r.players.find((y) => y.pid === pid && (y.strength || y.weakness)); if (x) return { ...x, r }; }
   return null;
 }
+
+/* ---------------- goals and assists per player ---------------- */
+const OG = 'og';
+const tallyName = (pid) => (pid === OG ? 'Own goal (opponent)' : pname(pid));
+const tallyText = (list) => list.map((x) => `${tallyName(x.pid)}${x.n > 1 ? ' ×' + x.n : ''}`).join(', ');
+function tallyRow(name, x, withOg) {
+  const opts = [...(withOg ? [{ id: OG, name: 'Own goal (opponent)' }] : []), ...squad()];
+  if (x.pid && !opts.some((p) => p.id === x.pid)) opts.push({ id: x.pid, name: pname(x.pid) });
+  return `<div class="tal-row" data-tally="${name}"><select class="tal-p" aria-label="Player">${opts.map((p) => `<option value="${esc(p.id)}" ${p.id === x.pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+    <div class="step" role="group" aria-label="Number"><button type="button" data-act="tal-step" data-n="-1" aria-label="One less">−</button><input class="tal-n" type="number" inputmode="numeric" min="1" max="20" value="${x.n || 1}" aria-label="How many"><button type="button" data-act="tal-step" data-n="1" aria-label="One more">+</button></div>
+    <button type="button" class="btn small danger rt-x" data-act="tal-del" aria-label="Remove">${icon('x')}</button></div>`;
+}
+function tallyField(name, label, list, withOg) {
+  return `<div class="tal" data-name="${name}" data-og="${withOg ? 1 : ''}"><div class="lbl">${label} <span class="opt" data-tal-sum></span></div>
+    <div class="tal-list">${list.map((x) => tallyRow(name, x, withOg)).join('')}</div>
+    <button type="button" class="btn small" data-act="tal-add">+ ${name === 'goalsBy' ? 'Add scorer' : 'Add assist'}</button></div>`;
+}
+function readTally(f, name) {
+  const m = new Map();
+  f.querySelectorAll(`.tal[data-name="${name}"] .tal-row`).forEach((row) => { const pid = row.querySelector('.tal-p').value, n = Math.max(1, Math.min(20, Math.round(+row.querySelector('.tal-n').value || 1))); if (pid) m.set(pid, (m.get(pid) || 0) + n); });
+  return [...m.entries()].map(([pid, n]) => ({ pid, n }));
+}
+function talSum(f) {
+  const box = f.querySelector('.tal[data-name="goalsBy"] [data-tal-sum]'); if (!box) return;
+  const got = readTally(f, 'goalsBy').reduce((a, x) => a + x.n, 0), want = f.goalsFor?.value === '' ? null : +f.goalsFor?.value;
+  box.textContent = want == null ? (got ? `${got} goal${got === 1 ? '' : 's'}` : '') : got === want ? `${got} of ${want} goals ✓` : `${got} of ${want} goals`;
+}
+Object.assign(ACTIONS, {
+  'tal-add': (el) => { const box = el.closest('.tal'), list = box.querySelector('.tal-list'), used = new Set([...list.querySelectorAll('.tal-p')].map((s) => s.value)); const next = squad().find((p) => !used.has(p.id)); list.insertAdjacentHTML('beforeend', tallyRow(box.dataset.name, { pid: next?.id || '', n: 1 }, !!box.dataset.og)); talSum(el.closest('form')); },
+  'tal-del': (el) => { const f = el.closest('form'); el.closest('.tal-row').remove(); talSum(f); },
+  'tal-step': (el) => { const i = el.closest('.step').querySelector('input'); i.value = Math.max(1, Math.min(20, (+i.value || 1) + +el.dataset.n)); talSum(el.closest('form')); },
+});
+document.addEventListener('input', (e) => { if (e.target.matches?.('.tal-n, [name=goalsFor]')) { const f = e.target.closest('form'); if (f) talSum(f); } });
+document.addEventListener('change', (e) => { if (e.target.matches?.('.tal-p')) { const f = e.target.closest('form'); if (f) talSum(f); } });
+
+// goals, assists, appearances and player of the match for a set of match reports
+function scorerTable(matches) {
+  const t = new Map(), row = (pid) => { if (!t.has(pid)) t.set(pid, { pid, goals: 0, assists: 0, apps: 0, motm: 0 }); return t.get(pid); };
+  for (const r of matches) {
+    for (const x of r.goalsBy || []) if (x.pid !== OG) row(x.pid).goals += x.n;
+    for (const x of r.assistsBy || []) row(x.pid).assists += x.n;
+    for (const pid of new Set(r.lineup || [])) row(pid).apps++;
+    if (r.motm) row(r.motm).motm++;
+  }
+  return [...t.values()].filter((x) => x.goals || x.assists || x.apps || x.motm).sort((a, b) => b.goals - a.goals || b.assists - a.assists || b.apps - a.apps || pname(a.pid).localeCompare(pname(b.pid)));
+}
+const topList = (top) => `<ol class="top-list">${top.map((x) => `<li><span>${esc(pname(x.pid))}</span><b>${x.g} goal${x.g === 1 ? '' : 's'}</b>${x.a ? `<span class="muted small">${x.a} assist${x.a === 1 ? '' : 's'}</span>` : ''}</li>`).join('')}</ol>`;
+
+/* ---------------- Top scorers (term, season, year) ---------------- */
+function statPeriods() {
+  const y = new Date().getFullYear(), m = new Date().getMonth(), seasonStart = m >= 7 ? y : y - 1;
+  const list = [
+    { id: 'year', label: `This year (${y})`, from: `${y}-01-01`, to: `${y}-12-31` },
+    { id: 'season', label: `This season (${seasonStart}/${String(seasonStart + 1).slice(2)})`, from: `${seasonStart}-08-01`, to: `${seasonStart + 1}-07-31` },
+    { id: 'lastyear', label: `Last year (${y - 1})`, from: `${y - 1}-01-01`, to: `${y - 1}-12-31` },
+    { id: 'lastseason', label: `Last season (${seasonStart - 1}/${String(seasonStart).slice(2)})`, from: `${seasonStart - 1}-08-01`, to: `${seasonStart}-07-31` },
+  ];
+  // terms and seasons named in end-of-period reports
+  const seen = new Set();
+  for (const r of creports()) if (r.type === 'period' && r.status !== 'draft' && r.dateTo) { const key = `${r.date}|${r.dateTo}`; if (seen.has(key)) continue; seen.add(key); list.push({ id: 'p:' + r.id, label: `${r.periodLabel || 'End of ' + (r.periodType || 'period').toLowerCase()} (${fmtDate(r.date, true)} – ${fmtDate(r.dateTo, true)})`, from: r.date, to: r.dateTo }); }
+  list.push({ id: 'all', label: 'All time', from: '1900-01-01', to: '2999-12-31' }, { id: 'custom', label: 'Choose dates…' });
+  return list;
+}
+function statRange() {
+  const s = ui.cr.st ||= { period: 'season', team: '', from: '', to: '' };
+  const p = statPeriods().find((x) => x.id === s.period) || statPeriods()[1];
+  if (p.id === 'custom') return { ...p, from: s.from || addDays(todayISO(), -90), to: s.to || todayISO(), label: `${fmtDate(s.from || addDays(todayISO(), -90), true)} – ${fmtDate(s.to || todayISO(), true)}` };
+  return p;
+}
+function statMatches(range, team) {
+  return creports().filter((r) => r.type === 'match' && r.status !== 'draft' && r.date >= range.from && r.date <= range.to && (!team || (r.team || '').toLowerCase() === team.toLowerCase())).sort((a, b) => a.date.localeCompare(b.date));
+}
+function viewScorers() {
+  const s = ui.cr.st ||= { period: 'season', team: '', from: '', to: '' }, range = statRange(), ms = statMatches(range, s.team), tab = scorerTable(ms);
+  const scored = ms.filter(hasScore), oldText = ms.filter((r) => !r.goalsBy?.length && r.scorers).length;
+  return `<button class="link back" data-act="st-close">‹ Back to reports</button>
+    <div class="page-h"><h2>Top scorers</h2><span class="grow"></span>${tab.length ? `<button class="btn" data-act="st-pdf">${icon('download')} Export PDF</button>` : ''}</div>
+    <div class="filters cr-filters">
+      <select data-change="st-period" aria-label="Period">${statPeriods().map((p) => `<option value="${esc(p.id)}" ${p.id === s.period ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}</select>
+      <select data-change="st-team" aria-label="Team"><option value="">All teams</option>${teams().map((t) => `<option ${t === s.team ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+    ${s.period === 'custom' ? `<div class="row2"><label>From<input type="date" value="${esc(range.from)}" data-change="st-from"></label><label>To<input type="date" value="${esc(range.to)}" data-change="st-to"></label></div>` : ''}
+    <div class="cards">${card('Matches', String(ms.length), '', scored.length ? `${scored.filter((r) => r.goalsFor > r.goalsAgainst).length} won · ${scored.filter((r) => r.goalsFor === r.goalsAgainst).length} drawn · ${scored.filter((r) => r.goalsFor < r.goalsAgainst).length} lost` : '')}
+      ${card('Goals', scored.length ? `${scored.reduce((a, r) => a + r.goalsFor, 0)}–${scored.reduce((a, r) => a + r.goalsAgainst, 0)}` : '—', '', 'scored – conceded')}</div>
+    ${tab.length ? `<section class="panel"><div class="table-wrap"><table class="st-table"><thead><tr><th>#</th><th>Player</th><th class="r">Goals</th><th class="r"><abbr title="Assists">Ast</abbr></th><th class="r"><abbr title="Matches played">Apps</abbr></th><th class="r"><abbr title="Player of the match">POTM</abbr></th></tr></thead><tbody>
+        ${tab.map((x, i) => `<tr><td class="muted">${i + 1}</td><td>${isGuest(x.pid) ? esc(pname(x.pid)) : `<button class="link" data-act="open-person" data-id="${esc(x.pid)}">${esc(pname(x.pid))}</button>`}</td><td class="r"><b>${x.goals}</b></td><td class="r">${x.assists}</td><td class="r">${x.apps}</td><td class="r">${x.motm}</td></tr>`).join('')}</tbody></table></div>
+      <p class="muted small">From ${ms.length} match report${ms.length === 1 ? '' : 's'} sent between ${fmtDate(range.from, true)} and ${fmtDate(range.to, true)}${s.team ? ' for ' + esc(s.team) : ''}. Ast = assists. Apps = matches played (starting team or bench). POTM = player of the match.${oldText ? ` ${oldText} older report${oldText === 1 ? ' has' : 's have'} scorers written as text only and ${oldText === 1 ? 'is' : 'are'} not counted.` : ''}</p></section>`
+      : `<p class="empty">${ms.length ? 'No scorers recorded in these match reports.' : 'No match reports in this period.'}</p>`}`;
+}
+function playerStats(pid) {
+  const all = creports().filter((r) => r.type === 'match' && r.status !== 'draft');
+  if (!all.some((r) => (r.lineup || []).includes(pid) || (r.goalsBy || []).some((x) => x.pid === pid))) return '';
+  const y = String(new Date().getFullYear()), cell = (list) => { const t = scorerTable(list).find((x) => x.pid === pid) || { goals: 0, assists: 0, apps: 0, motm: 0 }; return t; };
+  const a = cell(all), t = cell(all.filter((r) => r.date.startsWith(y)));
+  return `<section class="panel"><div class="panel-h"><h3>Matches</h3><button class="btn small" data-act="st-open">Top scorers</button></div>
+    <div class="cards">${card(`Goals in ${y}`, String(t.goals), '', `${a.goals} in total`)}${card(`Assists in ${y}`, String(t.assists), '', `${a.assists} in total`)}${card(`Played in ${y}`, String(t.apps), '', `${a.apps} in total`)}${card('Player of the match', String(a.motm), '', 'in total')}</div></section>`;
+}
+function buildScorersPdf(doc) {
+  const k = pdfKit(doc), s = ui.cr.st, range = statRange(), ms = statMatches(range, s.team), tab = scorerTable(ms), scored = ms.filter(hasScore);
+  k.header('Top scorers', `${range.label}${s.team ? ' · ' + s.team : ''}`);
+  k.cards([['Matches', String(ms.length), scored.length ? `${scored.filter((r) => r.goalsFor > r.goalsAgainst).length} won, ${scored.filter((r) => r.goalsFor === r.goalsAgainst).length} drawn, ${scored.filter((r) => r.goalsFor < r.goalsAgainst).length} lost` : ''],
+    ['Goals', scored.length ? `${scored.reduce((a, r) => a + r.goalsFor, 0)} - ${scored.reduce((a, r) => a + r.goalsAgainst, 0)}` : '-', 'scored - conceded']]);
+  k.heading('Players');
+  k.table([['#', 10], ['Player', 80], ['Goals', 23, 'r'], ['Assists', 23, 'r'], ['Played', 23, 'r'], ['POTM', 23, 'r']], tab.map((x, i) => [String(i + 1), pname(x.pid), { t: String(x.goals), bold: true }, String(x.assists), String(x.apps), String(x.motm)]));
+  k.heading(`Matches (${ms.length})`);
+  k.table([['Date', 28], ['Match', 74], ['Score', 22, 'r'], ['Scorers', 58]], ms.map((r) => [fmtDate(r.date, true), `${r.team ? r.team + ' ' : ''}v ${r.opponent || '-'}`, hasScore(r) ? `${r.goalsFor} - ${r.goalsAgainst}` : '-', r.goalsBy?.length ? tallyText(r.goalsBy) : r.scorers || '-']));
+  k.footer(`${club().name} · Top scorers · ${range.label}`);
+}
+Object.assign(ACTIONS, {
+  'st-open': () => { ui.view = 'creports'; ui.personId = null; ui.cr.open = null; ui.cr.edit = null; ui.cr.stats = true; render(); toTop(); },
+  'st-close': () => { ui.cr.stats = false; render(); toTop(); },
+  'st-pdf': async () => {
+    let blob;
+    try { await loadPdfLib(); await pdfLogo(); const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }); buildScorersPdf(doc); blob = doc.output('blob'); }
+    catch (e) { console.error(e); return toast('Could not make the PDF'); }
+    const name = `${club().name} - Top scorers - ${statRange().label}.pdf`.replace(/[\\/:*?"<>|]/g, '').replace(/[–]/g, '-');
+    await shareOrSave(blob, name);
+  },
+});
+Object.assign(CHANGES, {
+  'st-period': (el) => { ui.cr.st.period = el.value; render(); },
+  'st-team': (el) => { ui.cr.st.team = el.value; render(); },
+  'st-from': (el) => { ui.cr.st.from = el.value; render(); },
+  'st-to': (el) => { ui.cr.st.to = el.value; render(); },
+});
+
+Object.assign(ACTIONS, {
+  'cr-share': (el) => {
+    const r = R.get(el.dataset.id); if (!r) return;
+    const lines = [`*${club().name}*`, `${REPORT_TYPES[r.type]}: ${crTitle(r)}`, [fmtDate(r.date, true), r.team, r.authorName ? 'by ' + r.authorName : ''].filter(Boolean).join(' · ')];
+    if (r.type === 'match' && r.goalsBy?.length) lines.push('Scorers: ' + tallyText(r.goalsBy));
+    if (r.type === 'programme' && r.theme) lines.push('Theme: ' + r.theme);
+    const text = `${lines.join('\n')}\n\nIn the app: Reports → ${crTitle(r)}${appUrl() ? `\nLink: ${appUrl()}#creport-${r.id}` : ''}`;
+    sharePdf({ text, name: `${club().name} - ${REPORT_TYPES[r.type].split(' / ')[0]} - ${crTitle(r)} - ${r.date}.pdf`, make: () => { const d = newDoc(); buildCreportPdf(d, r); return d; } });
+  },
+});
+
+/* ---------------- guest players in a match ---------------- */
+const guestObj = (name) => ({ id: 'guest:' + name, name: name + ' (guest)', firstName: name.split(' ')[0], status: 'guest' });
+const guestChipsHTML = () => (ui.guests || []).map((g) => `<span class="vchip">${esc(g.id.slice(6))}<button type="button" data-act="guest-del" data-id="${esc(g.id)}" aria-label="Remove ${esc(g.name)}">${icon('x')}</button></span>`).join('');
+function guestField() {
+  return `<div class="guests"><div class="lbl">Guest players <span class="opt">players who joined for this match but are not in the academy</span></div>
+    <div class="guest-chips">${guestChipsHTML()}</div>
+    <div class="guest-add"><input class="guest-in" maxlength="60" aria-label="Guest player's name"><button type="button" class="btn" data-act="guest-add">+ Add guest</button></div></div>`;
+}
+// add the guest to the bench list, player of the match and scorer lists without redrawing the form
+function guestAddToForm(f, g) {
+  f.querySelector('.pick[data-pick="bench"] .pick-list')?.insertAdjacentHTML('beforeend', `<label data-n="${esc(g.name.toLowerCase())}"><input type="checkbox" name="bench" value="${esc(g.id)}" data-change="pick-count"><span>${esc(g.name)}</span></label>`);
+  f.querySelectorAll('select[name="motm"], select.tal-p').forEach((s) => s.insertAdjacentHTML('beforeend', `<option value="${esc(g.id)}">${esc(g.name)}</option>`));
+}
+function guestRemoveFromForm(f, id) {
+  f.querySelectorAll('input[name="bench"]').forEach((i) => { if (i.value === id) i.closest('label').remove(); });
+  f.querySelectorAll('.tal-row').forEach((row) => { if (row.querySelector('select').value === id) row.remove(); });
+  f.querySelectorAll('select[name="motm"], select.tal-p').forEach((s) => { const o = [...s.options].find((x) => x.value === id); if (o) { if (s.value === id) s.value = s.options[0].value; o.remove(); } });
+  const xi = currentXi(f).map((x) => (x.pid === id ? { ...x, pid: '' } : x));
+  document.getElementById('pitch-box').innerHTML = pitchHTML(f.formation.value, xi, true);
+  talSum(f);
+}
+Object.assign(ACTIONS, {
+  'guest-add': (el) => {
+    const f = el.closest('form'), inp = f.querySelector('.guest-in'), name = inp.value.trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!name) { inp.focus(); return toast('Type the guest player\'s name'); }
+    ui.guests ||= [];
+    if (ui.guests.some((g) => g.id === 'guest:' + name)) return toast('Already added');
+    const g = guestObj(name); ui.guests.push(g); guestAddToForm(f, g);
+    f.querySelector('.guest-chips').innerHTML = guestChipsHTML(); inp.value = '';
+    toast(`${name} added. Put them on the pitch or the bench.`);
+  },
+  'guest-del': (el) => {
+    const f = el.closest('form'); ui.guests = (ui.guests || []).filter((g) => g.id !== el.dataset.id);
+    guestRemoveFromForm(f, el.dataset.id); f.querySelector('.guest-chips').innerHTML = guestChipsHTML();
+  },
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('.guest-in')) { e.preventDefault(); e.target.closest('form').querySelector('[data-act="guest-add"]').click(); } });
