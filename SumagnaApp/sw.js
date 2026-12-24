@@ -1,7 +1,7 @@
 // Keeps the app's files on the device so it opens with no internet.
 // Online, it always fetches the newest files first (so edits and config changes show straight away);
 // offline, or on a very slow connection, it uses the saved copy.
-const CACHE = 'sumagna-app-v23';
+const CACHE = 'sumagna-app-v24';
 const ASSETS = ['./', './index.html', './styles.css', './config.js', './vendor/supabase.js', './vendor/jspdf.umd.min.js', './club.js', './core.js', './finance.js', './people.js', './reports.js', './memories.js', './notify.js', './app.js', './fonts/inter.woff2',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 

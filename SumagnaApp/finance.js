@@ -81,7 +81,8 @@ async function importBudgets(file) {
   return { added: plans.map((p) => p.month), skipped };
 }
 function pickBudgetFile() {
-  pickFile('.json,application/json', async (file) => {
+  pickFile('.json,application/json,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document', async (file) => {
+    if (/\.docx$/i.test(file.name)) return readBudgetDocx(file);
     let data; try { data = JSON.parse(await file.text()); } catch { toast('That file could not be read.'); return; }
     try {
       const { added, skipped } = await importBudgets(data);
@@ -707,5 +708,161 @@ Object.assign(ACTIONS, {
     const summary = `${monthLabel(m)} budget: ${money(planned(m))}${received(m) ? `, ${money(received(m))} received, ${money(Math.max(planned(m) - received(m), 0))} still needed` : ''}.`;
     const text = `*${club().name}*\nThe ${summary} It's ready for your review.\n\nIn the app: Finances → Budget → ${monthLabel(m)}${appUrl() ? `\nLink: ${appUrl()}#budget-${m}` : ''}`;
     sharePdf({ text, name: `${club().name} - budget ${monthLabel(m)}.pdf`, make: () => { const d = newDoc(); buildMonthPdf(d, m); return d; } });
+  },
+});
+
+/* ---------------- import a budget from a Word (.docx) file ---------------- */
+// A .docx is a zip of XML files. It is opened here in the browser (no library), then the admin checks every line before anything is saved.
+let budgetPreview = null;
+const BUDGET_MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const MONTH_IN_TEXT = new RegExp(`(${BUDGET_MONTHS.join('|')})\\s+(\\d{4})`, 'i');
+const CELL_AMOUNT = /^(-?\d[\d,]*(?:\.\d+)?)\s*(?:ghs|gh₵|cedis?|¢)?\s*(?:\([^)]*\))?$/i;   // a table cell: "2,400", "3,660 GHS", "720 (120 x 6)"
+const LINE_AMOUNT = /^(.*\S)\s*[-–—:]\s*(?:gh₵|ghs)?\s*(-?[\d,]+(?:\.\d+)?)\s*(?:ghs|cedis?|gh₵)?\s*$/i; // a sentence: "Transportation - 300 cedis"
+const SUB_TOTAL = /^sub\s*-?\s*total/i;
+const CAT_HINTS = [
+  ['coach', /coach/i], ['cook', /cook/i], ['home', /home/i], ['travel', /transport|travel|fare|trotro|\bbus\b|camp|game|match|trip|fuel/i],
+  ['balls', /ball/i], ['uniforms', /uniform|\bkit\b|jersey|boot|shirt|sock/i], ['pitch', /pitch|field|ground|mower/i],
+  ['health', /health|medic|drug|first aid|nutrition|vitamin|doctor/i], ['rent', /rent/i], ['school', /school|fee|tuition/i],
+  ['docs', /certificate|registration|document|passport|permit/i], ['toiletries', /toilet|soap|detergent|tissue|sanitary|hygiene/i],
+  ['water', /water/i], ['electricity', /electric|light|power|\becg\b/i], ['gas', /\bgas\b/i], ['food', /food|rice|grocer|meal|lunch|dinner|breakfast/i],
+];
+function guessCategory(label) {
+  const hit = CAT_HINTS.find(([, re]) => re.test(label));
+  const key = hit ? hit[0] : 'misc';
+  return categories().some((c) => c.id === 'cat-' + key) ? 'cat-' + key : (categories()[0]?.id || '');
+}
+function monthFromText(t) {
+  const m = String(t || '').match(MONTH_IN_TEXT);
+  return m ? `${m[2]}-${String(BUDGET_MONTHS.indexOf(m[1].toLowerCase()) + 1).padStart(2, '0')}` : '';
+}
+// Reads the zip directory and inflates each entry. Returns { name: Uint8Array }.
+async function unzipDocx(buffer) {
+  const u8 = new Uint8Array(buffer), v = new DataView(buffer), dec = new TextDecoder();
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (v.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('not a zip');
+  let p = v.getUint32(eocd + 16, true);
+  const files = {};
+  for (let n = v.getUint16(eocd + 10, true); n > 0; n--) {
+    if (v.getUint32(p, true) !== 0x02014b50) throw new Error('bad zip directory');
+    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true);
+    const nameLen = v.getUint16(p + 28, true), extra = v.getUint16(p + 30, true), comment = v.getUint16(p + 32, true);
+    const at = v.getUint32(p + 42, true), name = dec.decode(u8.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + extra + comment;
+    const start = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true);
+    const raw = u8.subarray(start, start + size);
+    if (method === 0) files[name] = raw;
+    else if (method === 8) files[name] = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+  }
+  return files;
+}
+// Turns word/document.xml into paragraphs and tables (each table is a list of rows of cell texts).
+function docxBlocks(xml) {
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('bad document');
+  const paraText = (p) => [...p.getElementsByTagNameNS(W, 't')].map((t) => t.textContent).join('').replace(/\s+/g, ' ').trim();
+  const cellText = (tc) => [...tc.getElementsByTagNameNS(W, 'p')].map(paraText).filter(Boolean).join(' ');
+  const body = doc.getElementsByTagNameNS(W, 'body')[0];
+  return [...(body?.children || [])].map((el) => {
+    if (el.localName === 'p') return { type: 'p', text: paraText(el) };
+    if (el.localName === 'tbl') return { type: 'tbl', rows: [...el.getElementsByTagNameNS(W, 'tr')].map((tr) => [...tr.getElementsByTagNameNS(W, 'tc')].map(cellText)) };
+    return null;
+  }).filter(Boolean);
+}
+// Sorts the content into spending lines, money received (negative amounts), totals written in the file, and notes.
+function readBudgetParts(blocks) {
+  const out = { month: '', lines: [], received: [], notes: [], totals: [], skipped: [] };
+  const add = (label, amount) => {
+    if (SUB_TOTAL.test(label)) return;                                    // sub totals are not budget lines
+    if (/^total\b/i.test(label)) { out.totals.push(amount); return; }
+    if (amount < 0) out.received.push({ label, amount: -amount });
+    else out.lines.push({ label, amount });
+  };
+  for (const b of blocks) {
+    if (b.type === 'p') {
+      const t = b.text;
+      if (!t) continue;
+      if (!out.month && monthFromText(t)) { out.month = monthFromText(t); continue; }
+      const m = t.match(LINE_AMOUNT);
+      if (m) add(m[1].trim(), round2(parseFloat(m[2].replace(/,/g, ''))));
+      else out.notes.push(t);
+    } else {
+      b.rows.forEach((cells) => {
+        const label = (cells[0] || '').trim(), raw = (cells[cells.length - 1] || '').replace(/\s+/g, ' ').trim();
+        if (!label || /^item$/i.test(label)) return;
+        const m = raw.match(CELL_AMOUNT);
+        if (!m) { if (!SUB_TOTAL.test(label)) out.skipped.push(label); return; }
+        add(label, round2(parseFloat(m[1].replace(/,/g, ''))));
+      });
+    }
+  }
+  return out;
+}
+async function parseBudgetDocx(file) {
+  const files = await unzipDocx(await file.arrayBuffer());
+  if (!files['word/document.xml']) throw new Error('no document text');
+  const parts = readBudgetParts(docxBlocks(new TextDecoder().decode(files['word/document.xml'])));
+  return {
+    fileName: file.name, month: parts.month || monthFromText(file.name), notes: parts.notes, skipped: parts.skipped,
+    lines: parts.lines.map((l) => ({ ...l, cat: guessCategory(l.label) })),
+    received: parts.received, totals: parts.totals, sum: round2(sum(parts.lines)),
+  };
+}
+async function readBudgetDocx(file) {
+  if (typeof DecompressionStream === 'undefined') return toast('This browser cannot open Word files. Update the browser, or ask for the budget to be imported on a laptop.');
+  let parsed;
+  try { parsed = await parseBudgetDocx(file); } catch (e) { console.error(e); return toast('That Word file could not be read. Save it again as a .docx and try once more.'); }
+  if (!parsed.lines.length) return toast('No budget lines were found in that file.');
+  budgetPreview = parsed;
+  openBudgetPreview();
+}
+function openBudgetPreview() {
+  const b = budgetPreview, notes = [];
+  notes.push(`The lines add up to <b>${money(b.sum)}</b>.`);
+  notes.push(b.totals.length ? `Totals written in the file: ${b.totals.map((t) => money(t)).join(', ')}. Check these against the lines.` : 'No total was written in this file. Check the lines below.');
+  if (b.skipped.length) notes.push(`These rows had no amount and were left out: ${b.skipped.map(esc).join(', ')}.`);
+  if (b.month && planItems(b.month).length) notes.push(`<b>${esc(monthLabel(b.month))} already has a budget.</b> Choose a different month, or the import will be refused.`);
+  openModal(`<h2>Check the budget before importing</h2>
+    <p class="muted">Read from <b>${esc(b.fileName)}</b>. Change any line that looks wrong. Set an amount to 0 to leave that line out.</p>
+    ${notes.map((n) => `<p class="muted">${n}</p>`).join('')}
+    <form data-form="budget-docx">
+      <label>Month <input type="month" name="month" value="${esc(b.month)}" required></label>
+      <div class="budget-preview-list">
+        ${b.lines.map((l, i) => `<div class="bp-line"><input name="label${i}" value="${esc(l.label)}" maxlength="200" aria-label="Item"><div class="bp-row"><input name="amount${i}" inputmode="decimal" value="${esc(l.amount)}" aria-label="Amount (GHS)"><select name="cat${i}" data-change="cat-pick" aria-label="Category">${catOptions(l.cat)}</select></div></div>`).join('')}
+      </div>
+      ${b.received.length ? `<p class="muted">Money received, added to the budget's received list:</p>
+      <div class="budget-preview-list">
+        ${b.received.map((r, i) => `<div class="bp-line"><input name="rlabel${i}" value="${esc(r.label)}" maxlength="200" aria-label="Received from"><div class="bp-row"><input name="ramount${i}" inputmode="decimal" value="${esc(r.amount)}" aria-label="Amount (GHS)"></div></div>`).join('')}
+      </div>` : ''}
+      ${b.notes.length ? `<p class="muted">Notes from the file, kept with the budget: ${b.notes.map(esc).join(' · ')}</p>` : ''}
+      <div class="actions"><span class="grow"></span><button type="button" class="btn" data-act="modal-close">Cancel</button><button class="btn primary">Import budget</button></div>
+    </form>`, 'wide');
+}
+Object.assign(FORMS, {
+  async 'budget-docx'(f, fd) {
+    const b = budgetPreview; if (!b || !canFinanceEdit()) return;
+    const month = String(fd.get('month') || '');
+    if (!/^\d{4}-\d{2}$/.test(month)) return toast('Choose the month this budget is for');
+    if (planItems(month).length) return toast(`${monthLabel(month)} already has a budget, so nothing was changed. Choose another month.`);
+    const items = [], received = [];
+    for (let i = 0; i < b.lines.length; i++) {
+      const label = String(fd.get('label' + i) || '').trim().slice(0, 200), amount = parseAmount(fd.get('amount' + i));
+      if (!label || amount === 0) continue;
+      if (!(amount > 0)) return toast(`The amount on "${label}" is not a number`);
+      const categoryId = String(fd.get('cat' + i) || '');
+      if (!categoryId) return toast(`Choose a category for "${label}"`);
+      items.push({ id: uid(), categoryId, label, amount });
+    }
+    for (let i = 0; i < b.received.length; i++) {
+      const label = String(fd.get('rlabel' + i) || '').trim().slice(0, 200), amount = parseAmount(fd.get('ramount' + i));
+      if (!label || amount === 0) continue;
+      if (!(amount > 0)) return toast(`The amount on "${label}" is not a number`);
+      received.push({ id: uid(), label, amount });
+    }
+    if (!items.length) return toast('Nothing to import: every line is empty or 0');
+    await R.save('plan', clean('plan', { id: 'plan-' + month, month, note: b.notes.join('\n'), items, received }));
+    budgetPreview = null; ui.month = month; closeModal(); render();
+    toast(`${monthLabel(month)} budget imported: ${items.length} lines, ${money(sum(items))}`);
   },
 });

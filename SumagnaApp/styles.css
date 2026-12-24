@@ -910,3 +910,9 @@ input[type=date], input[type=month] { cursor: pointer; background-image: url("da
 /* back swipe arrow */
 .swipe-back { position: fixed; left: 0; z-index: 95; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); color: var(--muted); display: grid; place-items: center; box-shadow: 0 3px 12px rgba(0,0,0,.25); pointer-events: none; transition: background .1s, color .1s; }
 .swipe-back.ready { background: var(--brand); color: #fff; }
+
+/* Budget preview (import from a Word file) */
+.budget-preview-list { margin: 8px 0 12px; }
+.bp-line { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); }
+.bp-line input, .bp-line select { width: 100%; min-width: 0; }
+.bp-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
