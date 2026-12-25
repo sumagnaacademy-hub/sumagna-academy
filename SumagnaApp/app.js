@@ -112,11 +112,13 @@ function viewReconnect() {
   </div></div>`;
 }
 function accountModal() {
-  openModal(`<h2>${esc(me().name || '')}</h2>
-    <p class="muted">${esc(Auth.user?.email || '')}<br>${esc(ROLE_NAMES[role()] || role())}</p>
-    <p class="small">Sync: ${esc(syncText().text)}</p>
-    <div class="actions"><button class="btn" data-act="sync-now">Sync now</button><span class="grow"></span><button class="btn danger" data-act="sign-out">Sign out</button></div>
-    <p class="muted small" style="margin-top:1rem">Signing out removes Sumagna data from this device. Sign out on any shared or borrowed phone.</p>`);
+  const name = me().name || '', roleName = ROLE_NAMES[role()] || role();
+  openModal(`<div class="prof-head"><span class="av-big av-none" aria-hidden="true">${esc(initials(name || Auth.user?.email))}</span><div><h2>${esc(name)}</h2></div></div>
+    ${CLOUD ? `<p><b>Email:</b> ${esc(Auth.user?.email || '—')}</p>` : ''}
+    <p><b>Role:</b> ${esc(roleName)}</p>
+    ${CLOUD ? `<p><b>Sync:</b> ${esc(syncText().text)}. Last full sync ${esc(timeAgo(Sync.lastSync))}.</p>` : ''}
+    <div class="actions"><button class="btn" data-act="sync-now">Sync now</button><span class="grow"></span><button class="btn danger" data-act="sign-out">Log out</button></div>
+    <p class="muted small" style="margin-top:1rem">Logging out removes Sumagna data from this device. Log out on any shared or borrowed phone.</p>`);
 }
 
 /* ---------------- home ---------------- */

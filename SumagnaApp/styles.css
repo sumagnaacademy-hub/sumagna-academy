@@ -916,3 +916,9 @@ input[type=date], input[type=month] { cursor: pointer; background-image: url("da
 .bp-line { display: grid; gap: 6px; padding: 10px 0; border-bottom: 1px solid rgba(0, 0, 0, 0.08); }
 .bp-line input, .bp-line select { width: 100%; min-width: 0; }
 .bp-row { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+
+/* My profile panel (initials at top right) */
+.prof-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+.prof-head h2 { margin: 0; }
+.prof-head .av-big { width: 64px; height: 64px; min-width: 64px; font-size: 1.3rem; }
+.prof-head p { margin: 2px 0 0; }
